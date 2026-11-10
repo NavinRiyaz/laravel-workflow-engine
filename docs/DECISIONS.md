@@ -1,0 +1,657 @@
+# Laravel Workflow Engine — Architecture Decision Records
+
+**Project:** Laravel Workflow Engine
+**Visual product:** Laravel Workflow Studio
+**Status:** Initial decision baseline
+**Document version:** 0.1.0
+**Last updated:** 2026-11-10
+
+---
+
+## 1. Purpose
+
+This document records significant architectural and product decisions made during the design of Laravel Workflow Engine.
+
+It complements `ARCHITECTURE.md`.
+
+Each decision records:
+- The decision.
+- Its rationale.
+- Important consequences.
+- Whether the decision is confirmed or deferred.
+
+A decision may be superseded through a new documented decision. Historical decisions must not be silently rewritten.
+
+## 2. Decision status definitions
+
+| Status | Meaning |
+|---|---|
+| Accepted | Confirmed and approved for implementation |
+| Deferred | Deliberately postponed; not an implementation commitment |
+| Proposed | Under consideration; not yet approved |
+| Superseded | Replaced by a later decision |
+
+## 3. Repository and distribution
+
+### ADR-001 — Monorepo architecture
+
+**Status:** Accepted
+
+Use a monorepo containing independently maintainable packages and demonstration applications.
+
+The Laravel engine, React workflow designer, React runtime components and Blade integrations have separate package boundaries.
+
+**Rationale:** Shared schemas, documentation and coordinated development are easier to maintain in one repository while preserving independent package releases.
+
+### ADR-002 — Open-source license
+
+**Status:** Accepted
+
+Use the MIT License.
+
+Copyright holder: Navin Prakash.  
+Copyright year: 2026.
+
+### ADR-003 — Package distribution
+
+**Status:** Accepted
+
+Distribute the Laravel package through Composer and Packagist.
+
+Distribute React packages through npm.
+
+Each distributable package must maintain its own versioning and release compatibility.
+
+## 4. Database and persistence
+
+### ADR-004 — Host application database
+
+**Status:** Accepted
+
+Use the host Laravel application's configured default database connection.
+
+The package owns its workflow tables but does not create or modify host business tables.
+
+**Rationale:** Workflow transitions and host business operations can participate in the same database transaction.
+
+### ADR-005 — Subject integration
+
+**Status:** Accepted
+
+Represent host business records through a polymorphic subject reference using `subject_type` and `subject_id`.
+
+Do not require conventional foreign keys from workflow tables to arbitrary host business tables.
+
+The host application remains the source of truth for its business data.
+
+### ADR-006 — Supported database engines
+
+**Status:** Accepted
+
+Support PostgreSQL, MySQL and SQLite as production database engines.
+
+Use portable Laravel database abstractions and test migrations and behavior against all supported engines.
+
+Document engine-specific concurrency limitations.
+
+### ADR-007 — Concurrency strategy
+
+**Status:** Accepted
+
+Use a hybrid concurrency strategy:
+
+- Pessimistic row locking where supported.
+- Optimistic version checks.
+- Database uniqueness constraints.
+- Idempotency keys.
+- Short transactions and safe retries.
+
+SQLite requires an appropriate portable strategy because its locking behavior differs from PostgreSQL and MySQL.
+
+### ADR-008 — Internal and public identifiers
+
+**Status:** Accepted
+
+Use BIGINT primary keys internally.
+
+Use UUIDv7 or ULID for public identifiers. The final public identifier format will be selected during implementation.
+
+### ADR-009 — Database table prefix
+
+**Status:** Accepted
+
+Use `workflow_` as the default package table prefix.
+
+Allow a custom prefix through configuration before migrations are run. Changing an established prefix requires an explicit migration strategy.
+
+### ADR-010 — Database migration strategy
+
+**Status:** Accepted
+
+Support automatic migration loading and publishable migrations.
+
+Both approaches must use the same migration source and migration history.
+
+Package migrations must never modify host business tables.
+
+## 5. Workflow definition and execution
+
+### ADR-011 — Graph-based workflow model
+
+**Status:** Accepted
+
+Use a graph-based workflow model rather than a strictly sequential list of stages.
+
+Represent workflow structure through nodes and edges.
+
+Support sequential execution first, then progressively introduce conditional branching, parallel execution and joins.
+
+### ADR-012 — Token-based execution
+
+**Status:** Accepted
+
+Use a hybrid execution model with persisted execution tokens and relational state.
+
+A workflow node represents a definition. A node execution represents one runtime execution of that definition.
+
+Re-entering a node creates a new execution record rather than overwriting its previous execution.
+
+### ADR-013 — Controlled workflow cycles
+
+**Status:** Accepted
+
+Allow controlled loops and return paths only when explicitly configured.
+
+Require termination conditions and iteration limits.
+
+Reject arbitrary unbounded cycles during workflow validation.
+
+### ADR-014 — Transition evaluation
+
+**Status:** Accepted
+
+Support explicit transition types:
+
+- Exclusive.
+- Inclusive.
+- Parallel.
+- Default fallback.
+
+Evaluate transitions deterministically and record the selected transitions in execution history.
+
+### ADR-015 — Conditional rule engine
+
+**Status:** Accepted
+
+Use a hybrid declarative JSON rule engine and registered PHP condition handlers.
+
+Rules must use structured operators and validated fields.
+
+Never evaluate arbitrary user-provided PHP or expressions through `eval`.
+
+### ADR-016 — Node extensibility
+
+**Status:** Accepted
+
+Use a registry-based architecture for built-in and custom PHP node handlers.
+
+Only explicitly registered and trusted handlers may execute.
+
+Do not instantiate arbitrary class names supplied through workflow JSON.
+
+### ADR-017 — Node execution mode
+
+**Status:** Accepted
+
+Support both synchronous and asynchronous node execution.
+
+Use synchronous execution for short operations and asynchronous execution for long-running or external operations.
+
+Persist execution state, retry information and recovery metadata.
+
+### ADR-018 — Workflow version immutability
+
+**Status:** Accepted
+
+Published workflow versions are immutable.
+
+Changes to published business rules create a new version.
+
+Applications remain pinned to the version selected when they started unless an authorized migration explicitly changes that association.
+
+### ADR-019 — Workflow version selection
+
+**Status:** Accepted
+
+Support effective dates and version-based workflow selection.
+
+Version selection must be deterministic, timezone-aware and protected against overlapping effective periods.
+
+### ADR-020 — Workflow definition deletion
+
+**Status:** Accepted
+
+Allow deletion of eligible drafts that have no dependent records.
+
+Published definitions must be retired rather than silently deleted.
+
+Preserve runtime history and existing application references.
+
+## 6. Assignment, approval and review
+
+### ADR-021 — Reviewer assignment resolution
+
+**Status:** Accepted
+
+Use hybrid snapshot assignment resolution.
+
+When a stage activates, resolve configured users, roles and teams into concrete reviewer assignments.
+
+Record the assignment source and resolution time.
+
+Membership changes must not silently rewrite existing assignments.
+
+### ADR-022 — Approval strategies
+
+**Status:** Accepted
+
+Support configurable approval strategies:
+
+- ANY.
+- ALL.
+- THRESHOLD.
+
+Calculate approval outcomes from authoritative assignment records inside a transaction.
+
+### ADR-023 — Rejection behavior
+
+**Status:** Accepted
+
+Make rejection behavior configurable independently of approval behavior.
+
+Support terminal rejection and configured return or revision paths.
+
+Define how pending reviewer assignments are handled after a decision.
+
+### ADR-024 — Return and resubmission
+
+**Status:** Accepted
+
+Support configurable return destinations, including the applicant, previous stage, earlier stage or designated correction stage.
+
+Require a return reason.
+
+Record each return and resubmission as a distinct execution event.
+
+### ADR-025 — Reviewer delegation
+
+**Status:** Accepted
+
+Support configurable reviewer delegation and administrative reassignment.
+
+Delegation must be authorized, auditable and subject to conflict-of-interest rules.
+
+A delegate does not automatically create an additional approval vote.
+
+### ADR-026 — Separation of duties
+
+**Status:** Accepted
+
+Support configurable conflict rules such as preventing submitters from approving their own applications.
+
+Host authorization policies remain authoritative and cannot be bypassed by workflow configuration.
+
+## 7. Workflow lifecycle and reliability
+
+### ADR-027 — Workflow start triggers
+
+**Status:** Accepted
+
+Support workflow starts through:
+
+- Explicit package API calls.
+- Trusted Laravel events.
+- Trusted external API requests.
+- Scheduled triggers.
+
+All start mechanisms must support idempotency.
+
+### ADR-028 — Suspension and cancellation
+
+**Status:** Accepted
+
+Treat suspension and cancellation as separate lifecycle operations.
+
+Suspension is temporary and can be resumed.
+
+Cancellation is terminal and cancels pending work according to the configured policy.
+
+### ADR-029 — Parallel branches and joins
+
+**Status:** Accepted
+
+Support configurable ALL, ANY and THRESHOLD join behavior.
+
+Track branches independently and define what happens to remaining branches after a join condition is satisfied.
+
+### ADR-030 — Execution failure and retry
+
+**Status:** Accepted
+
+Support configurable retries, backoff, timeout, fallback and manual recovery.
+
+Distinguish technical failures from business outcomes such as rejection.
+
+### ADR-031 — Durable recovery
+
+**Status:** Accepted
+
+Persist execution state and recovery metadata.
+
+Use leases, expired-lease detection, idempotency and reconciliation for safe recovery.
+
+Lease expiration alone must not be treated as proof that an external operation failed.
+
+### ADR-032 — Queue architecture
+
+**Status:** Accepted
+
+Use configurable logical workload queues:
+
+- Critical.
+- Execution.
+- Notifications.
+- Outbox.
+- Maintenance.
+
+Do not require Redis as a mandatory dependency.
+
+### ADR-033 — Transaction boundaries
+
+**Status:** Accepted
+
+Package operations must participate in an existing caller transaction or create their own transaction when appropriate.
+
+Workflow state, history and outbox records must be committed atomically.
+
+Do not perform external network calls inside critical database transactions.
+
+## 8. Events, audit and integrations
+
+### ADR-034 — Event delivery architecture
+
+**Status:** Accepted
+
+Use Laravel events together with a transactional outbox.
+
+Support optional signed webhooks for external integrations.
+
+Treat delivery as at-least-once and require consumers to handle duplicate delivery.
+
+### ADR-035 — Audit and history model
+
+**Status:** Accepted
+
+Use relational current state, append-only history and domain events.
+
+Do not implement full event sourcing.
+
+Normal application operations must not edit or delete historical audit records.
+
+### ADR-036 — Notifications
+
+**Status:** Accepted
+
+Use an adapter-based notification architecture.
+
+Support Laravel Notifications, database notifications, email and custom channels.
+
+Notification delivery must not block or reverse workflow state transitions.
+
+### ADR-037 — Document integration
+
+**Status:** Accepted
+
+Use an adapter-based document integration.
+
+The host application owns actual files and storage.
+
+The workflow engine stores document references and relevant workflow metadata, not raw public file paths.
+
+### ADR-038 — Workflow context
+
+**Status:** Accepted
+
+Use a hybrid context model consisting of:
+
+- Subject reference.
+- Small configured subject snapshot.
+- Versioned execution context.
+- Milestone snapshots.
+
+The host application remains the source of truth for business data.
+
+### ADR-039 — Retention and archival
+
+**Status:** Accepted
+
+Provide an active/archive/disposal framework with retention policies, legal holds, authorized retrieval and disposal records.
+
+## 9. Security and authorization
+
+### ADR-040 — Authentication ownership
+
+**Status:** Accepted
+
+Authentication remains the responsibility of the host Laravel application.
+
+The package must not implement a separate mandatory user account system.
+
+### ADR-041 — Authorization integration
+
+**Status:** Accepted
+
+Use a hybrid authorization model.
+
+The package enforces workflow-specific authorization and integrates with host Gates, Policies or custom authorization adapters.
+
+Do not require Spatie Permission or another third-party authorization package.
+
+Revalidate authorization on every sensitive backend operation.
+
+### ADR-042 — Multi-tenancy
+
+**Status:** Deferred
+
+Multi-tenancy is deliberately postponed.
+
+Do not assume a tenant database model, tenant column strategy or tenant isolation implementation until a separate decision is made.
+
+Avoid unnecessarily blocking future tenant-aware extensions.
+
+## 10. API and frontend
+
+### ADR-043 — HTTP API
+
+**Status:** Accepted
+
+Provide an optional configurable REST API.
+
+The package's PHP service layer must remain usable without HTTP routes.
+
+Host applications may disable package routes and expose their own controllers.
+
+### ADR-044 — API error format
+
+**Status:** Accepted
+
+Use RFC 9457 Problem Details for HTTP API errors.
+
+Provide stable machine-readable error codes, appropriate HTTP status codes and correlation identifiers.
+
+Never expose stack traces or sensitive internal details.
+
+### ADR-045 — Frontend architecture
+
+**Status:** Accepted
+
+Use React and TypeScript as the primary frontend technology.
+
+Separate the visual workflow designer from reusable runtime components.
+
+Provide lightweight Blade integrations.
+
+All frontend integrations must use the same backend workflow contracts.
+
+### ADR-046 — Workflow editor foundation
+
+**Status:** Accepted
+
+Use React Flow (`@xyflow/react`) as the graph canvas foundation.
+
+Build an original workflow editor rather than copying proprietary implementations or designs.
+
+### ADR-047 — Editor layout and runtime separation
+
+**Status:** Accepted
+
+Separate visual editor data from executable workflow definitions.
+
+Canvas positions, viewport and visual layout must not create a new business workflow version.
+
+Changes to business rules, assignments or transitions must create a new workflow version.
+
+### ADR-048 — Draft collaboration
+
+**Status:** Accepted
+
+Support versioned drafts, optimistic concurrency, revision history and restoration.
+
+Return a conflict response when a stale draft is saved.
+
+Publishing requires separate authorization.
+
+### ADR-049 — Import and export
+
+**Status:** Accepted
+
+Use a versioned workflow package format with manifest, schema version and dependency information.
+
+Imports must support validation and preview.
+
+Never silently overwrite a published workflow.
+
+Exclude runtime instances and secrets from exports.
+
+## 11. Compatibility, quality and governance
+
+### ADR-050 — Laravel and PHP compatibility
+
+**Status:** Accepted
+
+Target the latest two maintained Laravel major versions, subject to PHP and dependency compatibility.
+
+Finalize the minimum PHP version during package foundation work.
+
+Maintain a tested compatibility matrix.
+
+### ADR-051 — Package architecture
+
+**Status:** Accepted
+
+Use modular architecture with selective Hexagonal Architecture principles.
+
+Keep domain logic independent from Laravel-specific infrastructure where practical.
+
+Avoid introducing abstractions without a clear domain or testing benefit.
+
+### ADR-052 — Testing strategy
+
+**Status:** Accepted
+
+Use layered testing:
+
+- Unit tests.
+- Integration tests.
+- Laravel feature tests.
+- Database compatibility tests.
+- Concurrency tests.
+- Security tests.
+- Frontend tests.
+- End-to-end tests.
+- Performance tests.
+
+Use Pest, Orchestra Testbench, PHPStan/Larastan and GitHub Actions where appropriate.
+
+### ADR-053 — API and schema versioning
+
+**Status:** Accepted
+
+Use SemVer for Composer and npm packages.
+
+Version the HTTP API and workflow schema.
+
+Do not silently rewrite published workflow definitions when package contracts evolve.
+
+### ADR-054 — Configuration strategy
+
+**Status:** Accepted
+
+Use layered configuration:
+
+- Global package configuration.
+- Versioned workflow configuration.
+- Host-provided adapters.
+
+Keep secrets in the host application's environment or secret-management system.
+
+### ADR-055 — Localization
+
+**Status:** Accepted
+
+Support Laravel translations and React localization.
+
+Keep machine identifiers stable and separate from translated display labels.
+
+### ADR-056 — Observability
+
+**Status:** Accepted
+
+Provide structured logs, metrics, correlation IDs, health checks and execution diagnostics.
+
+Support adapters compatible with OpenTelemetry where practical.
+
+---
+
+## 12. Decisions requiring future review
+
+The following details remain open and must be finalized before the relevant implementation begins:
+
+1. Minimum supported PHP version.
+2. UUIDv7 versus ULID for public identifiers.
+3. Exact initial node types and node configuration schemas.
+4. Final database table structure and indexes.
+5. Final public PHP service contracts.
+6. Final REST API resource and endpoint contracts.
+7. Exact workflow schema format and schema versioning policy.
+8. Exact migration mapping and rollback contracts.
+9. Exact default retention periods and archival policies.
+10. Multi-tenancy architecture, if required in a future release.
+
+These are not permission to make undocumented assumptions. Record each important choice before implementing it.
+
+## 13. Decision governance
+
+When a confirmed decision changes:
+
+1. Create a new ADR or superseding decision.
+2. Explain the reason for the change.
+3. Identify affected architecture, contracts, data and compatibility.
+4. Document migration or upgrade requirements.
+5. Update `ARCHITECTURE.md` where necessary.
+
+Never silently rewrite the historical rationale for an earlier decision.
+
+---
+
+**End of decision records.**

@@ -1,0 +1,41 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies
+/vendor/
+/node_modules/
+
+# Laravel generated files
+/storage/*.key
+/storage/framework/cache/*
+/storage/framework/sessions/*
+/storage/framework/views/*
+/bootstrap/cache/*
+
+# Logs
+*.log
+
+# IDE and editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# PHP
+.phpunit.cache/
+.phpunit.result.cache
+
+# JavaScript build output
+dist/
+build/
+coverage/
+
+# Temporary files
+*.tmp
+*.temp
