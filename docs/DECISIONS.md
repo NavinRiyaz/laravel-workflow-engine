@@ -49,7 +49,7 @@ The Laravel engine, React workflow designer, React runtime components and Blade 
 
 Use the MIT License.
 
-Copyright holder: Navin Prakash.  
+Copyright holder: Navin Prakash.
 Copyright year: 2026.
 
 ### ADR-003 — Package distribution

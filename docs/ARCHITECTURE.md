@@ -1,9 +1,9 @@
 # Laravel Workflow Engine — System Architecture
 
-**Status:** Initial architecture baseline  
-**Project:** Laravel Workflow Engine  
-**Visual product:** Laravel Workflow Studio  
-**Architecture style:** Modular architecture with selective Hexagonal Architecture principles  
+**Status:** Initial architecture baseline
+**Project:** Laravel Workflow Engine
+**Visual product:** Laravel Workflow Studio
+**Architecture style:** Modular architecture with selective Hexagonal Architecture principles
 **Document version:** 0.1.0
 
 ---
