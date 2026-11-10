@@ -922,7 +922,7 @@ Coordinate compatibility across:
 - React editor.
 - Node handler contracts.
 
-Support the latest two actively maintained Laravel major versions, subject to PHP and dependency compatibility.
+Support Laravel 12 and Laravel 13, with PHP 8.5 or newer.
 
 All claimed combinations must be tested.
 

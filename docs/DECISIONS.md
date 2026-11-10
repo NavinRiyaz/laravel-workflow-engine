@@ -549,11 +549,11 @@ Exclude runtime instances and secrets from exports.
 
 **Status:** Accepted
 
-Target the latest two maintained Laravel major versions, subject to PHP and dependency compatibility.
+Require PHP 8.5 or newer.
 
-Finalize the minimum PHP version during package foundation work.
+Support Laravel 12 and Laravel 13.
 
-Maintain a tested compatibility matrix.
+The Composer constraints must enforce these minimum versions. Maintain an automated compatibility matrix covering every claimed Laravel/PHP combination.
 
 ### ADR-051 — Package architecture
 
@@ -627,16 +627,15 @@ Support adapters compatible with OpenTelemetry where practical.
 
 The following details remain open and must be finalized before the relevant implementation begins:
 
-1. Minimum supported PHP version.
-2. UUIDv7 versus ULID for public identifiers.
-3. Exact initial node types and node configuration schemas.
-4. Final database table structure and indexes.
-5. Final public PHP service contracts.
-6. Final REST API resource and endpoint contracts.
-7. Exact workflow schema format and schema versioning policy.
-8. Exact migration mapping and rollback contracts.
-9. Exact default retention periods and archival policies.
-10. Multi-tenancy architecture, if required in a future release.
+1. UUIDv7 versus ULID for public identifiers.
+2. Exact initial node types and node configuration schemas.
+3. Final database table structure and indexes.
+4. Final public PHP service contracts.
+5. Final REST API resource and endpoint contracts.
+6. Exact workflow schema format and schema versioning policy.
+7. Exact migration mapping and rollback contracts.
+8. Exact default retention periods and archival policies.
+9. Multi-tenancy architecture, if required in a future release.
 
 These are not permission to make undocumented assumptions. Record each important choice before implementing it.
 
