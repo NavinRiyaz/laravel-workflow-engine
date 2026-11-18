@@ -767,26 +767,48 @@ objects merely because they have database records.
 
 The following matters are intentionally not finalized:
 
-1. Public identifier strategy.
-2. Exact entity and value-object boundaries within the proposed aggregates.
-3. Workflow version numbering strategy.
-4. Exact lifecycle state machines.
-5. Stable node identity across workflow versions.
-6. Node configuration schema and schema evolution.
-7. Execution token identity and parent-child relationships.
-8. Parallel branch and join persistence model.
-9. Remaining-branch behavior after ANY or THRESHOLD joins.
-10. Execution context merge and conflict rules.
-11. Migration compatibility and active-review handling.
-12. Domain event catalogue.
-13. Repository and unit-of-work contracts.
-14. Database-specific persistence strategies.
-15. Lock ordering and cross-aggregate concurrency protocols.
-16. Exact audit history and retention model.
+1. Exact entity and value-object boundaries within the proposed aggregates.
+2. Workflow version numbering strategy.
+3. Exact lifecycle state machines.
+4. Stable node identity across workflow versions.
+5. Node configuration schema and schema evolution.
+6. Execution token identity and parent-child relationships.
+7. Parallel branch and join persistence model.
+8. Remaining-branch behavior after ANY or THRESHOLD joins.
+9. Execution context merge and conflict rules.
+10. Migration compatibility and active-review handling.
+11. Domain event catalogue.
+12. Repository and unit-of-work contracts.
+13. Database-specific persistence strategies.
+14. Lock ordering and cross-aggregate concurrency protocols.
+15. Exact audit history and retention model.
 
 These decisions must be resolved before the relevant implementation begins.
 
-## 14. Related architecture decisions
+## 14. Public identifier strategy
+
+The workflow engine distinguishes internal database identifiers from
+public identifiers.
+
+Selected strategy:
+
+- Internal database primary keys use BIGINT.
+- Public identifiers use UUIDv7.
+- UUIDv7 values are generated application-side.
+- Public identifiers use the canonical UUID string representation
+  when serialized through APIs or other external interfaces.
+- Public identifiers must have database-enforced uniqueness.
+- Public identifiers are identifiers, not authorization credentials.
+  Every sensitive operation must still enforce authorization.
+
+The domain model must not depend on database-specific UUID storage
+representations. PostgreSQL, MySQL and SQLite storage formats and
+conversion strategies belong to the persistence layer.
+
+The identifier-generation mechanism should remain replaceable and
+testable without coupling domain concepts to Laravel-specific helpers.
+
+## 15. Related architecture decisions
 
 This document is governed by the accepted decisions in DECISIONS.md,
 particularly ADR-011 through ADR-056.
