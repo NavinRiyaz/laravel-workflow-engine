@@ -1,0 +1,43 @@
+{
+    "name": "navinprakash/laravel-workflow-engine-workspace",
+    "description": "Development workspace for the Laravel Workflow Engine.",
+    "type": "project",
+    "license": "MIT",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "packages/laravel-workflow",
+            "options": {
+                "symlink": true
+            }
+        }
+    ],
+    "require": {
+        "navinprakash/laravel-workflow-engine": "dev-main"
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.15",
+        "laravel/pint": "^1.32",
+        "orchestra/testbench": "^10.12 || ^11.3",
+        "pestphp/pest": "^5.0"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "NavinPrakash\\LaravelWorkflow\\Tests\\": "packages/laravel-workflow/tests/"
+        }
+    },
+    "scripts": {
+        "test": "pest --configuration=packages/laravel-workflow/phpunit.xml --test-directory=packages/laravel-workflow/tests",
+        "format": "pint packages/laravel-workflow/src packages/laravel-workflow/tests",
+        "format:check": "pint --test packages/laravel-workflow/src packages/laravel-workflow/tests",
+        "analyse": "phpstan analyse --configuration=phpstan.neon.dist --no-progress"
+    }
+}
