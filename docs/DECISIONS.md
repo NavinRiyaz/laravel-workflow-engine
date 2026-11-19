@@ -114,7 +114,8 @@ SQLite requires an appropriate portable strategy because its locking behavior di
 
 Use BIGINT primary keys internally.
 
-Use UUIDv7 or ULID for public identifiers. The final public identifier format will be selected during implementation.
+Use UUIDv7 for public identifiers, following RFC 9562. Public identifiers
+must not be treated as authorization credentials.
 
 ### ADR-009 — Database table prefix
 
@@ -623,19 +624,131 @@ Support adapters compatible with OpenTelemetry where practical.
 
 ---
 
+### ADR-057 — Workflow definition lifecycle
+
+**Status:** Accepted
+
+A workflow definition has two lifecycle states:
+
+- **Active:** The definition may receive new workflow versions and may be
+  selected when creating new workflow instances, subject to version
+  availability and effective-period rules.
+- **Retired:** The definition is permanently retired and cannot receive new
+  versions or be selected for new workflow instances.
+
+The only permitted lifecycle transition is:
+
+`Active → Retired`
+
+Retirement is irreversible. Reactivation is not supported. If a retired
+workflow must be introduced again, create a new workflow definition with
+a new logical identity.
+
+Retirement must preserve existing workflow instances, their pinned
+workflow versions, historical records and application references.
+Retirement does not automatically cancel or migrate running instances;
+their execution follows the applicable workflow version and execution
+policies.
+
+Eligible draft definitions without dependent records may still be deleted
+according to ADR-020.
+
+---
+
+### ADR-058 — Workflow version lifecycle
+
+**Status:** Accepted
+
+A workflow version has three lifecycle states:
+
+- **Draft:** Editable and not eligible for new workflow instance selection.
+- **Published:** Immutable and eligible for new workflow instance
+  selection when its effective-period rules permit.
+- **Retired:** Immutable and unavailable for new workflow instance
+  selection.
+
+The permitted lifecycle transitions are:
+
+- `Draft → Published`
+- `Published → Retired`
+
+The following rules apply:
+
+1. Draft versions may be modified before publication.
+2. Draft versions may be deleted only when they have no dependent records.
+3. Publication requires successful graph and configuration validation
+   and the required authorization.
+4. Published versions must never be modified or overwritten.
+5. Retired versions must never be modified or reactivated.
+6. A retired version cannot become published again. A new version must
+   be created for subsequent business changes.
+7. Effective-period expiration is distinct from retirement. A version
+   may stop being effective for new instances without being retired.
+8. Retiring a version does not automatically cancel or migrate existing
+   workflow instances.
+9. Existing instances remain pinned to their selected version unless
+   explicitly migrated through an authorized and auditable operation.
+10. Version numbering is a separate unresolved design decision and
+    must not be inferred from this lifecycle decision.
+
+---
+
+### ADR-059 — Globally unique identifiers for workflow nodes and transitions
+
+**Status:** Accepted
+
+Use UUIDv7 public identifiers for workflow nodes and workflow transitions.
+
+The following rules apply:
+
+1. Every workflow node has its own globally unique UUIDv7 public identifier.
+2. Every workflow transition has its own globally unique UUIDv7 public identifier.
+3. Node and transition identifiers remain stable when labels, configuration,
+   or visual positions change.
+4. Graph references use node identifiers rather than node names or positions.
+5. Internal database relationships may continue to use BIGINT primary keys,
+   consistent with ADR-008.
+6. Public identifiers are references, not authorization credentials.
+
+This decision establishes identifier consistency across the workflow domain,
+public APIs, graph import/export, and visual editor integrations.
+
+---
+
+### ADR-060 — Version-scoped workflow node identity
+
+**Status:** Accepted
+
+Every workflow node receives a globally unique UUIDv7 public identifier.
+A node copied into a different workflow version must receive a new UUIDv7,
+even when it represents the same logical business step.
+
+The following rules apply:
+
+1. Node identity is unique across all workflow versions.
+2. Copying a node into a new workflow version generates a new identifier.
+3. The original node identifier remains unchanged in its existing version.
+4. Node identity must not be derived from its name, label, type or visual position.
+5. Cross-version node correspondence must use explicit migration mappings.
+6. Migration mappings must not depend on reusing node identifiers.
+
+This decision preserves the independent identity and immutability of
+workflow graphs across published versions.
+
+---
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:
 
-1. UUIDv7 versus ULID for public identifiers.
-2. Exact initial node types and node configuration schemas.
-3. Final database table structure and indexes.
-4. Final public PHP service contracts.
-5. Final REST API resource and endpoint contracts.
-6. Exact workflow schema format and schema versioning policy.
-7. Exact migration mapping and rollback contracts.
-8. Exact default retention periods and archival policies.
-9. Multi-tenancy architecture, if required in a future release.
+1. Exact initial node types and node configuration schemas.
+2. Final database table structure and indexes.
+3. Final public PHP service contracts.
+4. Final REST API resource and endpoint contracts.
+5. Exact workflow schema format and schema versioning policy.
+6. Exact migration mapping and rollback contracts.
+7. Exact default retention periods and archival policies.
+8. Multi-tenancy architecture, if required in a future release.
 
 These are not permission to make undocumented assumptions. Record each important choice before implementing it.
 

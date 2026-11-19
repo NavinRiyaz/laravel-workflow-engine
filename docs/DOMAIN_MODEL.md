@@ -183,8 +183,10 @@ Invariants:
 - Node configuration must be validated before publication.
 - Node identity and execution occurrence identity are distinct.
 
-Stable identity across different workflow versions remains an
-implementation design question.
+Each node has a globally unique UUIDv7 identifier. A node copied into
+another workflow version receives a new identifier. Cross-version
+correspondence is maintained through explicit migration mappings,
+as defined in ADR-060.
 
 ### 4.4 WorkflowTransition
 
@@ -629,13 +631,34 @@ instance operation.
 
 ### 9.1 Workflow version lifecycle
 
-Proposed states:
+**Status:** Accepted — ADR-058.
 
-- Draft
-- Published
-- Retired
+States:
 
-Published versions are immutable.
+- **Draft:** Editable and not eligible for new workflow instance selection.
+- **Published:** Immutable and eligible for new workflow instance
+  selection when effective-period rules permit.
+- **Retired:** Immutable and unavailable for new workflow instance
+  selection.
+
+Permitted transitions:
+
+- Draft → Published
+- Published → Retired
+
+Draft versions may be deleted only when they have no dependent records.
+Publication requires successful graph and configuration validation
+and the required authorization.
+
+Published and retired versions must never be modified or overwritten.
+Retired versions cannot be reactivated.
+
+Effective-period expiration is distinct from retirement. Retirement
+does not automatically cancel or migrate existing instances. Existing
+instances remain pinned to their selected versions unless explicitly
+migrated through an authorized and auditable operation.
+
+Version numbering remains an unresolved design decision.
 
 ### 9.2 Workflow instance lifecycle
 
@@ -769,19 +792,18 @@ The following matters are intentionally not finalized:
 
 1. Exact entity and value-object boundaries within the proposed aggregates.
 2. Workflow version numbering strategy.
-3. Exact lifecycle state machines.
-4. Stable node identity across workflow versions.
-5. Node configuration schema and schema evolution.
-6. Execution token identity and parent-child relationships.
-7. Parallel branch and join persistence model.
-8. Remaining-branch behavior after ANY or THRESHOLD joins.
-9. Execution context merge and conflict rules.
-10. Migration compatibility and active-review handling.
-11. Domain event catalogue.
-12. Repository and unit-of-work contracts.
-13. Database-specific persistence strategies.
-14. Lock ordering and cross-aggregate concurrency protocols.
-15. Exact audit history and retention model.
+3. Exact lifecycle state machines for workflow instances, node executions, execution tokens, review stages and branch executions.
+4. Node configuration schema and schema evolution.
+5. Execution token identity and parent-child relationships.
+6. Parallel branch and join persistence model.
+7. Remaining-branch behavior after ANY or THRESHOLD joins.
+8. Execution context merge and conflict rules.
+9. Migration compatibility and active-review handling.
+10. Domain event catalogue.
+11. Repository and unit-of-work contracts.
+12. Database-specific persistence strategies.
+13. Lock ordering and cross-aggregate concurrency protocols.
+14. Exact audit history and retention model.
 
 These decisions must be resolved before the relevant implementation begins.
 
@@ -811,7 +833,7 @@ testable without coupling domain concepts to Laravel-specific helpers.
 ## 15. Related architecture decisions
 
 This document is governed by the accepted decisions in DECISIONS.md,
-particularly ADR-011 through ADR-056.
+particularly ADR-011 through ADR-060.
 
 Where an implementation detail remains undecided, this document
 must not silently introduce a permanent architectural commitment.

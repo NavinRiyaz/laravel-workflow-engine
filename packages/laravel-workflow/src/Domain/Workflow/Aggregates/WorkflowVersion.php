@@ -1,0 +1,305 @@
+<?php
+
+declare(strict_types=1);
+
+namespace NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates;
+
+use DomainException;
+use InvalidArgumentException;
+use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowTransition;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
+
+final class WorkflowVersion
+{
+    private WorkflowVersionStatus $status;
+
+    /**
+     * @var array<string, WorkflowNode>
+     */
+    private array $nodes = [];
+
+    /**
+     * @var array<string, WorkflowTransition>
+     */
+    private array $transitions = [];
+
+    public function __construct(
+        private readonly PublicId $id,
+        private readonly PublicId $workflowDefinitionId,
+    ) {
+        $this->status = WorkflowVersionStatus::Draft;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $nodes
+     * @param  array<array-key, mixed>  $transitions
+     */
+    public static function reconstitute(
+        PublicId $id,
+        PublicId $workflowDefinitionId,
+        WorkflowVersionStatus $status,
+        array $nodes = [],
+        array $transitions = [],
+    ): self {
+        $version = new self($id, $workflowDefinitionId);
+        $version->status = $status;
+
+        foreach ($nodes as $node) {
+            if (! $node instanceof WorkflowNode) {
+                throw new InvalidArgumentException(
+                    'Every restored item must be a workflow node.'
+                );
+            }
+
+            $key = $node->id()->toString();
+
+            if (isset($version->nodes[$key])) {
+                throw new DomainException(
+                    'Duplicate node identifiers cannot be restored.'
+                );
+            }
+
+            $version->nodes[$key] = $node;
+        }
+
+        foreach ($transitions as $transition) {
+            if (! $transition instanceof WorkflowTransition) {
+                throw new InvalidArgumentException(
+                    'Every restored item must be a workflow transition.'
+                );
+            }
+
+            $key = $transition->id()->toString();
+
+            if (isset($version->transitions[$key])) {
+                throw new DomainException(
+                    'Duplicate transition identifiers cannot be restored.'
+                );
+            }
+
+            $sourceNodeId = $transition->sourceNodeId()->toString();
+            $targetNodeId = $transition->targetNodeId()->toString();
+
+            if (! isset($version->nodes[$sourceNodeId])) {
+                throw new DomainException(
+                    'The restored transition source node does not exist in this workflow version.'
+                );
+            }
+
+            if (! isset($version->nodes[$targetNodeId])) {
+                throw new DomainException(
+                    'The restored transition target node does not exist in this workflow version.'
+                );
+            }
+
+            $version->transitions[$key] = $transition;
+        }
+
+        return $version;
+    }
+
+    public function id(): PublicId
+    {
+        return $this->id;
+    }
+
+    public function workflowDefinitionId(): PublicId
+    {
+        return $this->workflowDefinitionId;
+    }
+
+    public function status(): WorkflowVersionStatus
+    {
+        return $this->status;
+    }
+
+    public function addNode(WorkflowNode $node): void
+    {
+        $this->ensureDraft();
+
+        $key = $node->id()->toString();
+
+        if (isset($this->nodes[$key])) {
+            throw new DomainException(
+                'A node with this identifier already exists in the workflow version.'
+            );
+        }
+
+        $this->nodes[$key] = $node;
+    }
+
+    public function addTransition(WorkflowTransition $transition): void
+    {
+        $this->ensureDraft();
+
+        $key = $transition->id()->toString();
+
+        if (isset($this->transitions[$key])) {
+            throw new DomainException(
+                'A transition with this identifier already exists in the workflow version.'
+            );
+        }
+
+        $sourceNodeId = $transition->sourceNodeId()->toString();
+        $targetNodeId = $transition->targetNodeId()->toString();
+
+        if (! isset($this->nodes[$sourceNodeId])) {
+            throw new DomainException(
+                'The transition source node does not exist in this workflow version.'
+            );
+        }
+
+        if (! isset($this->nodes[$targetNodeId])) {
+            throw new DomainException(
+                'The transition target node does not exist in this workflow version.'
+            );
+        }
+
+        $this->transitions[$key] = $transition;
+    }
+
+    public function replaceTransition(WorkflowTransition $transition): void
+    {
+        $this->ensureDraft();
+
+        $key = $transition->id()->toString();
+
+        if (! isset($this->transitions[$key])) {
+            throw new DomainException(
+                'The transition does not exist in this workflow version.'
+            );
+        }
+
+        $sourceNodeId = $transition->sourceNodeId()->toString();
+        $targetNodeId = $transition->targetNodeId()->toString();
+
+        if (! isset($this->nodes[$sourceNodeId])) {
+            throw new DomainException(
+                'The transition source node does not exist in this workflow version.'
+            );
+        }
+
+        if (! isset($this->nodes[$targetNodeId])) {
+            throw new DomainException(
+                'The transition target node does not exist in this workflow version.'
+            );
+        }
+
+        $this->transitions[$key] = $transition;
+    }
+
+    public function removeTransition(PublicId $transitionId): void
+    {
+        $this->ensureDraft();
+
+        $key = $transitionId->toString();
+
+        if (! isset($this->transitions[$key])) {
+            throw new DomainException(
+                'The transition does not exist in this workflow version.'
+            );
+        }
+
+        unset($this->transitions[$key]);
+    }
+
+    public function transition(PublicId $transitionId): ?WorkflowTransition
+    {
+        return $this->transitions[$transitionId->toString()] ?? null;
+    }
+
+    /**
+     * @return array<WorkflowTransition>
+     */
+    public function transitions(): array
+    {
+        return array_values($this->transitions);
+    }
+
+    public function replaceNode(WorkflowNode $node): void
+    {
+        $this->ensureDraft();
+
+        $key = $node->id()->toString();
+
+        if (! isset($this->nodes[$key])) {
+            throw new DomainException(
+                'The node does not exist in this workflow version.'
+            );
+        }
+
+        $this->nodes[$key] = $node;
+    }
+
+    public function removeNode(PublicId $nodeId): void
+    {
+        $this->ensureDraft();
+
+        $key = $nodeId->toString();
+
+        if (! isset($this->nodes[$key])) {
+            throw new DomainException(
+                'The node does not exist in this workflow version.'
+            );
+        }
+
+        foreach ($this->transitions as $transition) {
+            if (
+                $transition->sourceNodeId()->equals($nodeId)
+                || $transition->targetNodeId()->equals($nodeId)
+            ) {
+                throw new DomainException(
+                    'A node referenced by a transition cannot be removed.'
+                );
+            }
+        }
+
+        unset($this->nodes[$key]);
+    }
+
+    public function node(PublicId $nodeId): ?WorkflowNode
+    {
+        return $this->nodes[$nodeId->toString()] ?? null;
+    }
+
+    /**
+     * @return array<WorkflowNode>
+     */
+    public function nodes(): array
+    {
+        return array_values($this->nodes);
+    }
+
+    public function publish(): void
+    {
+        if ($this->status !== WorkflowVersionStatus::Draft) {
+            throw new DomainException(
+                'Only a draft workflow version can be published.'
+            );
+        }
+
+        $this->status = WorkflowVersionStatus::Published;
+    }
+
+    public function retire(): void
+    {
+        if ($this->status !== WorkflowVersionStatus::Published) {
+            throw new DomainException(
+                'Only a published workflow version can be retired.'
+            );
+        }
+
+        $this->status = WorkflowVersionStatus::Retired;
+    }
+
+    private function ensureDraft(): void
+    {
+        if ($this->status !== WorkflowVersionStatus::Draft) {
+            throw new DomainException(
+                'A workflow version can only be modified while it is a draft.'
+            );
+        }
+    }
+}
