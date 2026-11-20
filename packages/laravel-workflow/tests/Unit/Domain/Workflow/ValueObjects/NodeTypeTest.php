@@ -52,3 +52,34 @@ it('converts the node type to its string representation', function (): void {
 
     expect((string) $nodeType)->toBe('review');
 });
+
+it('creates the built-in start node type', function (): void {
+    $nodeType = NodeType::start();
+
+    expect($nodeType->value())->toBe('core.start')
+        ->and($nodeType->isStart())->toBeTrue()
+        ->and($nodeType->isEnd())->toBeFalse();
+});
+
+it('creates the built-in end node type', function (): void {
+    $nodeType = NodeType::end();
+
+    expect($nodeType->value())->toBe('core.end')
+        ->and($nodeType->isEnd())->toBeTrue()
+        ->and($nodeType->isStart())->toBeFalse();
+});
+
+it('recognizes built-in node types created through the constructor', function (): void {
+    $start = new NodeType('core.start');
+    $end = new NodeType('core.end');
+
+    expect($start->isStart())->toBeTrue()
+        ->and($end->isEnd())->toBeTrue();
+});
+
+it('does not classify custom node types as built-in node types', function (): void {
+    $nodeType = new NodeType('acme.document-verification');
+
+    expect($nodeType->isStart())->toBeFalse()
+        ->and($nodeType->isEnd())->toBeFalse();
+});

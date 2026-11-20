@@ -4,16 +4,13 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities;
 
-use InvalidArgumentException;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\WorkflowConfiguration;
 
 final readonly class WorkflowNode
 {
-    /**
-     * @var array<string, mixed>
-     */
-    private array $configuration;
+    private WorkflowConfiguration $configuration;
 
     /**
      * @param  array<array-key, mixed>  $configuration
@@ -23,19 +20,7 @@ final readonly class WorkflowNode
         private NodeType $type,
         array $configuration,
     ) {
-        $validatedConfiguration = [];
-
-        foreach ($configuration as $key => $value) {
-            if (! is_string($key)) {
-                throw new InvalidArgumentException(
-                    'Node configuration must use string keys.'
-                );
-            }
-
-            $validatedConfiguration[$key] = $value;
-        }
-
-        $this->configuration = $validatedConfiguration;
+        $this->configuration = new WorkflowConfiguration($configuration);
     }
 
     public function id(): PublicId
@@ -53,7 +38,7 @@ final readonly class WorkflowNode
      */
     public function configuration(): array
     {
-        return $this->configuration;
+        return $this->configuration->toArray();
     }
 
     /**

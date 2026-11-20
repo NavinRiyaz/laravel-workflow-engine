@@ -4,16 +4,13 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities;
 
-use InvalidArgumentException;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\TransitionType;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\WorkflowConfiguration;
 
 final readonly class WorkflowTransition
 {
-    /**
-     * @var array<string, mixed>
-     */
-    private array $configuration;
+    private WorkflowConfiguration $configuration;
 
     /**
      * @param  array<array-key, mixed>  $configuration
@@ -25,19 +22,7 @@ final readonly class WorkflowTransition
         private TransitionType $type,
         array $configuration,
     ) {
-        $validatedConfiguration = [];
-
-        foreach ($configuration as $key => $value) {
-            if (! is_string($key)) {
-                throw new InvalidArgumentException(
-                    'Transition configuration must use string keys.'
-                );
-            }
-
-            $validatedConfiguration[$key] = $value;
-        }
-
-        $this->configuration = $validatedConfiguration;
+        $this->configuration = new WorkflowConfiguration($configuration);
     }
 
     public function id(): PublicId
@@ -65,6 +50,6 @@ final readonly class WorkflowTransition
      */
     public function configuration(): array
     {
-        return $this->configuration;
+        return $this->configuration->toArray();
     }
 }

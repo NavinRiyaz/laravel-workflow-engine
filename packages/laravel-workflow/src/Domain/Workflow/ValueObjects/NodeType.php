@@ -8,6 +8,10 @@ use InvalidArgumentException;
 
 final readonly class NodeType
 {
+    public const START = 'core.start';
+
+    public const END = 'core.end';
+
     public function __construct(
         private string $value,
     ) {
@@ -16,6 +20,26 @@ final readonly class NodeType
                 'The node type must be a valid lowercase, dot-separated identifier.'
             );
         }
+    }
+
+    public static function start(): self
+    {
+        return new self(self::START);
+    }
+
+    public static function end(): self
+    {
+        return new self(self::END);
+    }
+
+    public function isStart(): bool
+    {
+        return $this->value === self::START;
+    }
+
+    public function isEnd(): bool
+    {
+        return $this->value === self::END;
     }
 
     public function value(): string

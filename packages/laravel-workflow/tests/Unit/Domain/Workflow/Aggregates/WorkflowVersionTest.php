@@ -8,6 +8,8 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowTransition;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\TransitionType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Services\GraphValidator;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\GraphValidationResult;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 
 function createTestWorkflowNode(
@@ -37,6 +39,47 @@ function createTestWorkflowVersionTransition(
     );
 }
 
+function addValidTestWorkflowGraph(
+    WorkflowVersion $version,
+): void {
+    $start = new WorkflowNode(
+        PublicId::fromString(
+            '01933b5e-7b00-7000-8000-000000000020',
+        ),
+        NodeType::start(),
+        [],
+    );
+
+    $end = new WorkflowNode(
+        PublicId::fromString(
+            '01933b5e-7b00-7000-8000-000000000021',
+        ),
+        NodeType::end(),
+        [],
+    );
+
+    $version->addNode($start);
+    $version->addNode($end);
+
+    $version->addTransition(
+        new WorkflowTransition(
+            PublicId::fromString(
+                '01933b5e-7b00-7000-8000-000000000022',
+            ),
+            $start->id(),
+            $end->id(),
+            TransitionType::Exclusive,
+            [],
+        ),
+    );
+}
+
+function validateTestWorkflowVersion(
+    WorkflowVersion $version,
+): GraphValidationResult {
+    return (new GraphValidator)->validate($version);
+}
+
 beforeEach(function (): void {
     $this->versionId = PublicId::fromString(
         '01933b5e-7b00-7000-8000-000000000010',
@@ -64,7 +107,9 @@ it('publishes a draft workflow version', function (): void {
         $this->definitionId,
     );
 
-    $version->publish();
+    addValidTestWorkflowGraph($version);
+
+    $version->publish(validateTestWorkflowVersion($version));
 
     expect($version->status())->toBe(WorkflowVersionStatus::Published);
 });
@@ -75,7 +120,9 @@ it('retires a published workflow version', function (): void {
         $this->definitionId,
     );
 
-    $version->publish();
+    addValidTestWorkflowGraph($version);
+
+    $version->publish(validateTestWorkflowVersion($version));
     $version->retire();
 
     expect($version->status())->toBe(WorkflowVersionStatus::Retired);
@@ -97,9 +144,11 @@ it('does not allow a published version to be published again', function (): void
         $this->definitionId,
     );
 
-    $version->publish();
+    addValidTestWorkflowGraph($version);
 
-    expect(fn () => $version->publish())
+    $version->publish(validateTestWorkflowVersion($version));
+
+    expect(fn () => $version->publish(validateTestWorkflowVersion($version)))
         ->toThrow(DomainException::class);
 });
 
@@ -109,10 +158,12 @@ it('does not allow a retired version to be published again', function (): void {
         $this->definitionId,
     );
 
-    $version->publish();
+    addValidTestWorkflowGraph($version);
+
+    $version->publish(validateTestWorkflowVersion($version));
     $version->retire();
 
-    expect(fn () => $version->publish())
+    expect(fn () => $version->publish(validateTestWorkflowVersion($version)))
         ->toThrow(DomainException::class);
 });
 
@@ -122,7 +173,9 @@ it('does not allow a retired version to be retired again', function (): void {
         $this->definitionId,
     );
 
-    $version->publish();
+    addValidTestWorkflowGraph($version);
+
+    $version->publish(validateTestWorkflowVersion($version));
     $version->retire();
 
     expect(fn () => $version->retire())
@@ -274,7 +327,9 @@ it('returns all nodes without exposing its internal collection', function (): vo
 
 it('does not allow adding nodes after publication', function (): void {
     $version = new WorkflowVersion($this->versionId, $this->definitionId);
-    $version->publish();
+
+    addValidTestWorkflowGraph($version);
+    $version->publish(validateTestWorkflowVersion($version));
 
     $node = createTestWorkflowNode(
         '01933b5e-7b00-7000-8000-000000000012',
@@ -287,29 +342,30 @@ it('does not allow adding nodes after publication', function (): void {
 it('does not allow replacing nodes after publication', function (): void {
     $version = new WorkflowVersion($this->versionId, $this->definitionId);
 
-    $node = createTestWorkflowNode(
-        '01933b5e-7b00-7000-8000-000000000012',
+    addValidTestWorkflowGraph($version);
+    $version->publish(validateTestWorkflowVersion($version));
+
+    $startNode = new WorkflowNode(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000020'),
+        NodeType::start(),
+        ['approval_mode' => 'all'],
     );
 
-    $version->addNode($node);
-    $version->publish();
-
-    expect(fn () => $version->replaceNode(
-        $node->withConfiguration(['approval_mode' => 'all'])
-    ))->toThrow(DomainException::class);
+    expect(fn () => $version->replaceNode($startNode))
+        ->toThrow(DomainException::class);
 });
 
 it('does not allow removing nodes after publication', function (): void {
     $version = new WorkflowVersion($this->versionId, $this->definitionId);
 
-    $node = createTestWorkflowNode(
-        '01933b5e-7b00-7000-8000-000000000012',
+    addValidTestWorkflowGraph($version);
+    $version->publish(validateTestWorkflowVersion($version));
+
+    $startNodeId = PublicId::fromString(
+        '01933b5e-7b00-7000-8000-000000000020',
     );
 
-    $version->addNode($node);
-    $version->publish();
-
-    expect(fn () => $version->removeNode($node->id()))
+    expect(fn () => $version->removeNode($startNodeId))
         ->toThrow(DomainException::class);
 });
 
@@ -647,22 +703,13 @@ it('rejects replacing a transition with a missing target node', function (): voi
 it('does not allow adding transitions after publication', function (): void {
     $version = new WorkflowVersion($this->versionId, $this->definitionId);
 
-    $sourceNode = createTestWorkflowNode(
-        '01933b5e-7b00-7000-8000-000000000012',
-    );
-
-    $targetNode = createTestWorkflowNode(
-        '01933b5e-7b00-7000-8000-000000000013',
-    );
-
-    $version->addNode($sourceNode);
-    $version->addNode($targetNode);
-    $version->publish();
+    addValidTestWorkflowGraph($version);
+    $version->publish(validateTestWorkflowVersion($version));
 
     $transition = createTestWorkflowVersionTransition(
-        '01933b5e-7b00-7000-8000-000000000014',
-        $sourceNode->id()->toString(),
-        $targetNode->id()->toString(),
+        '01933b5e-7b00-7000-8000-000000000023',
+        '01933b5e-7b00-7000-8000-000000000020',
+        '01933b5e-7b00-7000-8000-000000000021',
     );
 
     expect(fn () => $version->addTransition($transition))
@@ -672,30 +719,13 @@ it('does not allow adding transitions after publication', function (): void {
 it('does not allow replacing transitions after publication', function (): void {
     $version = new WorkflowVersion($this->versionId, $this->definitionId);
 
-    $sourceNode = createTestWorkflowNode(
-        '01933b5e-7b00-7000-8000-000000000012',
-    );
-
-    $targetNode = createTestWorkflowNode(
-        '01933b5e-7b00-7000-8000-000000000013',
-    );
-
-    $version->addNode($sourceNode);
-    $version->addNode($targetNode);
-
-    $transition = createTestWorkflowVersionTransition(
-        '01933b5e-7b00-7000-8000-000000000014',
-        $sourceNode->id()->toString(),
-        $targetNode->id()->toString(),
-    );
-
-    $version->addTransition($transition);
-    $version->publish();
+    addValidTestWorkflowGraph($version);
+    $version->publish(validateTestWorkflowVersion($version));
 
     $replacement = createTestWorkflowVersionTransition(
-        $transition->id()->toString(),
-        $sourceNode->id()->toString(),
-        $targetNode->id()->toString(),
+        '01933b5e-7b00-7000-8000-000000000022',
+        '01933b5e-7b00-7000-8000-000000000020',
+        '01933b5e-7b00-7000-8000-000000000021',
         TransitionType::Inclusive,
     );
 
@@ -706,27 +736,14 @@ it('does not allow replacing transitions after publication', function (): void {
 it('does not allow removing transitions after publication', function (): void {
     $version = new WorkflowVersion($this->versionId, $this->definitionId);
 
-    $sourceNode = createTestWorkflowNode(
-        '01933b5e-7b00-7000-8000-000000000012',
+    addValidTestWorkflowGraph($version);
+    $version->publish(validateTestWorkflowVersion($version));
+
+    $transitionId = PublicId::fromString(
+        '01933b5e-7b00-7000-8000-000000000022',
     );
 
-    $targetNode = createTestWorkflowNode(
-        '01933b5e-7b00-7000-8000-000000000013',
-    );
-
-    $version->addNode($sourceNode);
-    $version->addNode($targetNode);
-
-    $transition = createTestWorkflowVersionTransition(
-        '01933b5e-7b00-7000-8000-000000000014',
-        $sourceNode->id()->toString(),
-        $targetNode->id()->toString(),
-    );
-
-    $version->addTransition($transition);
-    $version->publish();
-
-    expect(fn () => $version->removeTransition($transition->id()))
+    expect(fn () => $version->removeTransition($transitionId))
         ->toThrow(DomainException::class);
 });
 
@@ -885,12 +902,16 @@ it('does not expose its internal transition collection', function () {
 });
 
 it('does not allow removing transitions from a retired workflow version', function () {
-    $sourceNode = createTestWorkflowNode(
-        '019a0000-0000-7000-8000-000000000001',
+    $sourceNode = new WorkflowNode(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000001'),
+        NodeType::start(),
+        [],
     );
 
-    $targetNode = createTestWorkflowNode(
-        '019a0000-0000-7000-8000-000000000002',
+    $targetNode = new WorkflowNode(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000002'),
+        NodeType::end(),
+        [],
     );
 
     $transition = createTestWorkflowVersionTransition(
@@ -907,7 +928,7 @@ it('does not allow removing transitions from a retired workflow version', functi
     $version->addNode($sourceNode);
     $version->addNode($targetNode);
     $version->addTransition($transition);
-    $version->publish();
+    $version->publish(validateTestWorkflowVersion($version));
     $version->retire();
 
     expect(fn () => $version->removeTransition($transition->id()))
@@ -915,12 +936,16 @@ it('does not allow removing transitions from a retired workflow version', functi
 });
 
 it('does not allow replacing transitions in a retired workflow version', function () {
-    $sourceNode = createTestWorkflowNode(
-        '019a0000-0000-7000-8000-000000000001',
+    $sourceNode = new WorkflowNode(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000001'),
+        NodeType::start(),
+        [],
     );
 
-    $targetNode = createTestWorkflowNode(
-        '019a0000-0000-7000-8000-000000000002',
+    $targetNode = new WorkflowNode(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000002'),
+        NodeType::end(),
+        [],
     );
 
     $transition = createTestWorkflowVersionTransition(
@@ -943,9 +968,51 @@ it('does not allow replacing transitions in a retired workflow version', functio
     $version->addNode($sourceNode);
     $version->addNode($targetNode);
     $version->addTransition($transition);
-    $version->publish();
+    $version->publish(validateTestWorkflowVersion($version));
     $version->retire();
 
     expect(fn () => $version->replaceTransition($replacement))
+        ->toThrow(DomainException::class);
+});
+
+it('rejects publication when the graph changes after validation', function (): void {
+    $version = new WorkflowVersion(
+        $this->versionId,
+        $this->definitionId,
+    );
+
+    addValidTestWorkflowGraph($version);
+
+    $validationResult = validateTestWorkflowVersion($version);
+
+    $reviewNode = createTestWorkflowNode(
+        '01933b5e-7b00-7000-8000-000000000023',
+    );
+
+    $version->addNode($reviewNode);
+
+    expect(fn () => $version->publish($validationResult))
+        ->toThrow(DomainException::class);
+});
+
+it('rejects validation evidence belonging to another workflow version', function (): void {
+    $originalVersion = new WorkflowVersion(
+        $this->versionId,
+        $this->definitionId,
+    );
+
+    $otherVersion = new WorkflowVersion(
+        PublicId::fromString(
+            '01933b5e-7b00-7000-8000-000000000020',
+        ),
+        $this->definitionId,
+    );
+
+    addValidTestWorkflowGraph($originalVersion);
+    addValidTestWorkflowGraph($otherVersion);
+
+    $validationResult = validateTestWorkflowVersion($originalVersion);
+
+    expect(fn () => $otherVersion->publish($validationResult))
         ->toThrow(DomainException::class);
 });

@@ -10,6 +10,8 @@ use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowTransition;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Services\GraphFingerprint;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\GraphValidationResult;
 
 final class WorkflowVersion
 {
@@ -272,11 +274,19 @@ final class WorkflowVersion
         return array_values($this->nodes);
     }
 
-    public function publish(): void
+    public function publish(GraphValidationResult $validationResult): void
     {
         if ($this->status !== WorkflowVersionStatus::Draft) {
             throw new DomainException(
                 'Only a draft workflow version can be published.'
+            );
+        }
+
+        $currentFingerprint = (new GraphFingerprint)->generate($this);
+
+        if (! $validationResult->matches($this->id, $currentFingerprint)) {
+            throw new DomainException(
+                'The workflow version must be validated against its current graph before publication.'
             );
         }
 
