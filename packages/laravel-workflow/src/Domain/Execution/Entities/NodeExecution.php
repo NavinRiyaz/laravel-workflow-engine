@@ -1,0 +1,151 @@
+<?php
+
+declare(strict_types=1);
+
+namespace NavinPrakash\LaravelWorkflow\Domain\Execution\Entities;
+
+use DomainException;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\WorkflowConfiguration;
+
+final class NodeExecution
+{
+    private NodeExecutionStatus $status;
+
+    /**
+     * @var array<string, mixed>
+     */
+    private array $output;
+
+    /**
+     * @param  array<array-key, mixed>  $output
+     */
+    private function __construct(
+        private readonly PublicId $id,
+        private readonly PublicId $workflowInstanceId,
+        private readonly PublicId $workflowNodeId,
+        NodeExecutionStatus $status,
+        array $output = [],
+    ) {
+        $this->status = $status;
+        $this->output = (new WorkflowConfiguration($output))->toArray();
+    }
+
+    public static function create(
+        PublicId $id,
+        PublicId $workflowInstanceId,
+        PublicId $workflowNodeId,
+    ): self {
+        return new self(
+            id: $id,
+            workflowInstanceId: $workflowInstanceId,
+            workflowNodeId: $workflowNodeId,
+            status: NodeExecutionStatus::Pending,
+        );
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $output
+     */
+    public static function reconstitute(
+        PublicId $id,
+        PublicId $workflowInstanceId,
+        PublicId $workflowNodeId,
+        NodeExecutionStatus $status,
+        array $output = [],
+    ): self {
+        return new self(
+            id: $id,
+            workflowInstanceId: $workflowInstanceId,
+            workflowNodeId: $workflowNodeId,
+            status: $status,
+            output: $output,
+        );
+    }
+
+    public function id(): PublicId
+    {
+        return $this->id;
+    }
+
+    public function workflowInstanceId(): PublicId
+    {
+        return $this->workflowInstanceId;
+    }
+
+    public function workflowNodeId(): PublicId
+    {
+        return $this->workflowNodeId;
+    }
+
+    public function status(): NodeExecutionStatus
+    {
+        return $this->status;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function output(): array
+    {
+        return $this->output;
+    }
+
+    public function start(): void
+    {
+        $this->ensureStatus(NodeExecutionStatus::Pending);
+
+        $this->status = NodeExecutionStatus::Running;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $output
+     */
+    public function wait(array $output = []): void
+    {
+        $this->ensureStatus(NodeExecutionStatus::Running);
+
+        $this->output = (new WorkflowConfiguration($output))->toArray();
+        $this->status = NodeExecutionStatus::Waiting;
+    }
+
+    public function resume(): void
+    {
+        $this->ensureStatus(NodeExecutionStatus::Waiting);
+
+        $this->status = NodeExecutionStatus::Running;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $output
+     */
+    public function complete(array $output = []): void
+    {
+        $this->ensureStatus(NodeExecutionStatus::Running);
+
+        $this->output = (new WorkflowConfiguration($output))->toArray();
+        $this->status = NodeExecutionStatus::Completed;
+    }
+
+    public function fail(): void
+    {
+        $this->ensureStatus(
+            NodeExecutionStatus::Running,
+            NodeExecutionStatus::Waiting,
+        );
+
+        $this->status = NodeExecutionStatus::Failed;
+    }
+
+    private function ensureStatus(
+        NodeExecutionStatus ...$allowedStatuses,
+    ): void {
+        if (! in_array($this->status, $allowedStatuses, true)) {
+            throw new DomainException(sprintf(
+                'Cannot perform this operation while node execution is %s.',
+                $this->status->value,
+            ));
+        }
+    }
+}

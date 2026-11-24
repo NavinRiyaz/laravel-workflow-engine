@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace NavinPrakash\LaravelWorkflow;
 
 use Illuminate\Support\ServiceProvider;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
+use NavinPrakash\LaravelWorkflow\Application\Services\NodeHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Identifiers\SymfonyUuidV7Generator;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowDefinitionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowVersionRepository;
 
@@ -37,6 +40,15 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
         $this->app->singleton(
             WorkflowVersionRepository::class,
             EloquentWorkflowVersionRepository::class,
+        );
+
+        $this->app->singleton(
+            ExecutionRepository::class,
+            EloquentExecutionRepository::class,
+        );
+
+        $this->app->singleton(
+            NodeHandlerRegistry::class,
         );
     }
 

@@ -1,0 +1,14 @@
+<?php
+
+declare(strict_types=1);
+
+namespace NavinPrakash\LaravelWorkflow\Domain\Execution\Enums;
+
+enum NodeExecutionStatus: string
+{
+    case Pending = 'pending';
+    case Running = 'running';
+    case Waiting = 'waiting';
+    case Completed = 'completed';
+    case Failed = 'failed';
+}

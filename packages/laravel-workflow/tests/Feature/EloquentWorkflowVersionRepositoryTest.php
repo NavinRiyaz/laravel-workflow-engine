@@ -453,3 +453,99 @@ it('rejects saving a stale workflow version without overwriting newer changes', 
     expect($persistedVersion->revision)->toBe(1)
         ->and($persistedVersion->nodes)->toHaveCount(1);
 });
+
+it('rolls back an existing draft graph replacement when node persistence fails', function (): void {
+    $definitionPublicId = PublicId::fromString((string) Str::uuid7());
+
+    $definition = WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionPublicId->toString(),
+        'status' => 'active',
+    ]);
+
+    $targetVersionPublicId = PublicId::fromString((string) Str::uuid7());
+
+    $targetVersion = WorkflowVersionModel::query()->create([
+        'public_id' => $targetVersionPublicId->toString(),
+        'workflow_definition_id' => $definition->id,
+        'status' => 'draft',
+    ]);
+
+    $originalNodePublicId = (string) Str::uuid7();
+
+    WorkflowNodeModel::query()->create([
+        'public_id' => $originalNodePublicId,
+        'workflow_version_id' => $targetVersion->id,
+        'type' => 'core.start',
+        'configuration' => ['original' => true],
+    ]);
+
+    // Another version owns this public ID, causing a unique constraint failure.
+    $collisionVersion = WorkflowVersionModel::query()->create([
+        'public_id' => (string) Str::uuid7(),
+        'workflow_definition_id' => $definition->id,
+        'status' => 'draft',
+    ]);
+
+    $duplicateNodePublicId = (string) Str::uuid7();
+
+    WorkflowNodeModel::query()->create([
+        'public_id' => $duplicateNodePublicId,
+        'workflow_version_id' => $collisionVersion->id,
+        'type' => 'core.start',
+        'configuration' => [],
+    ]);
+
+    $replacementVersion = WorkflowVersion::reconstitute(
+        $targetVersionPublicId,
+        $definitionPublicId,
+        WorkflowVersionStatus::Draft,
+        [
+            new WorkflowNode(
+                PublicId::fromString($duplicateNodePublicId),
+                NodeType::start(),
+                [],
+            ),
+        ],
+        [],
+        0,
+    );
+
+    $repository = new EloquentWorkflowVersionRepository;
+
+    expect(fn () => $repository->save($replacementVersion))
+        ->toThrow(QueryException::class);
+
+    $persistedTargetVersion = WorkflowVersionModel::query()
+        ->where('public_id', $targetVersionPublicId->toString())
+        ->firstOrFail();
+
+    expect((int) $persistedTargetVersion->revision)
+        ->toBe(0)
+        ->and(
+            WorkflowNodeModel::query()
+                ->where('workflow_version_id', $targetVersion->id)
+                ->count()
+        )
+        ->toBe(1)
+        ->and(
+            WorkflowNodeModel::query()
+                ->where('workflow_version_id', $targetVersion->id)
+                ->where('public_id', $originalNodePublicId)
+                ->exists()
+        )
+        ->toBeTrue()
+        ->and(
+            WorkflowNodeModel::query()
+                ->where('workflow_version_id', $targetVersion->id)
+                ->where('public_id', $duplicateNodePublicId)
+                ->exists()
+        )
+        ->toBeFalse()
+        ->and(
+            WorkflowNodeModel::query()
+                ->where('workflow_version_id', $collisionVersion->id)
+                ->where('public_id', $duplicateNodePublicId)
+                ->exists()
+        )
+        ->toBeTrue();
+});
