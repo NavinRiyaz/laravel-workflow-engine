@@ -190,18 +190,22 @@ it('persists a retired workflow version through its lifecycle', function (): voi
     $repository = new EloquentWorkflowVersionRepository;
 
     // Persist the initial draft.
-    $repository->save($version);
+    $version = $repository->save($version);
 
     // Publish the workflow.
     $validator = new GraphValidator;
     $version->publish($validator->validate($version));
 
-    $repository->save($version);
+    $version = $repository->save($version);
+
+    expect($version->revision())->toBe(1);
 
     // Retire the published workflow.
     $version->retire();
 
-    $repository->save($version);
+    $version = $repository->save($version);
+
+    expect($version->revision())->toBe(2);
 
     $persistedVersion = WorkflowVersionModel::query()
         ->where('public_id', $versionId->toString())
@@ -257,14 +261,14 @@ it('rejects modifications to a retired workflow graph', function (): void {
 
     $repository = new EloquentWorkflowVersionRepository;
 
-    $repository->save($version);
+    $version = $repository->save($version);
 
     $validator = new GraphValidator;
     $version->publish($validator->validate($version));
-    $repository->save($version);
+    $version = $repository->save($version);
 
     $version->retire();
-    $repository->save($version);
+    $version = $repository->save($version);
 
     // Attempt to reconstitute the retired aggregate with a modified graph.
     $modifiedVersion = WorkflowVersion::reconstitute(
@@ -284,6 +288,7 @@ it('rejects modifications to a retired workflow graph', function (): void {
             ),
         ],
         $version->transitions(),
+        $version->revision(),
     );
 
     expect(fn () => $repository->save($modifiedVersion))
@@ -337,14 +342,14 @@ it('does not allow a retired workflow version to be published again', function (
 
     $repository = new EloquentWorkflowVersionRepository;
 
-    $repository->save($version);
+    $version = $repository->save($version);
 
     $validator = new GraphValidator;
     $version->publish($validator->validate($version));
-    $repository->save($version);
+    $version = $repository->save($version);
 
     $version->retire();
-    $repository->save($version);
+    $version = $repository->save($version);
 
     $retiredVersion = $repository->findById($versionId);
 
@@ -356,6 +361,7 @@ it('does not allow a retired workflow version to be published again', function (
         WorkflowVersionStatus::Published,
         $retiredVersion->nodes(),
         $retiredVersion->transitions(),
+        $retiredVersion->revision(),
     );
 
     expect(fn () => $repository->save($attemptedRevival))

@@ -7,6 +7,7 @@ namespace NavinPrakash\LaravelWorkflow\Infrastructure\Repositories;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionConcurrencyException;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
@@ -102,6 +103,15 @@ class EloquentWorkflowVersionRepository implements WorkflowVersionRepository
                 ->lockForUpdate()
                 ->first();
 
+            if (
+                $existingModel !== null
+                && (int) $existingModel->revision !== $version->revision()
+            ) {
+                throw WorkflowVersionConcurrencyException::forVersion(
+                    $version->id()->toString()
+                );
+            }
+
             $definitionModel = WorkflowDefinitionModel::query()
                 ->where(
                     'public_id',
@@ -190,6 +200,7 @@ class EloquentWorkflowVersionRepository implements WorkflowVersionRepository
 
                 $existingModel->update([
                     'status' => WorkflowVersionStatus::Published->value,
+                    'revision' => (int) $existingModel->revision + 1,
                 ]);
 
                 return;
@@ -204,6 +215,7 @@ class EloquentWorkflowVersionRepository implements WorkflowVersionRepository
 
                 $existingModel->update([
                     'status' => WorkflowVersionStatus::Retired->value,
+                    'revision' => (int) $existingModel->revision + 1,
                 ]);
 
                 return;

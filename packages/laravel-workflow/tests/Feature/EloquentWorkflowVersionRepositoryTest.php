@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionConcurrencyException;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
@@ -401,4 +402,54 @@ it('rejects creating a workflow version under a retired definition', function ()
         );
 
     expect(WorkflowVersionModel::query()->count())->toBe(0);
+});
+
+it('rejects saving a stale workflow version without overwriting newer changes', function (): void {
+    $definitionPublicId = PublicId::fromString((string) Str::uuid7());
+    $versionPublicId = PublicId::fromString((string) Str::uuid7());
+
+    $definition = WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionPublicId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion(
+        $versionPublicId,
+        $definitionPublicId,
+    );
+
+    $repository = new EloquentWorkflowVersionRepository;
+
+    // Initially persist the workflow at revision zero.
+    $repository->save($version);
+
+    // Simulate two users loading the same revision.
+    $userAVersion = $repository->findById($versionPublicId);
+    $userBVersion = $repository->findById($versionPublicId);
+
+    expect($userAVersion)->not->toBeNull()
+        ->and($userBVersion)->not->toBeNull()
+        ->and($userAVersion->revision())->toBe(0)
+        ->and($userBVersion->revision())->toBe(0);
+
+    // User A adds a node and saves revision one.
+    $userAVersion->addNode(new WorkflowNode(
+        PublicId::fromString((string) Str::uuid7()),
+        NodeType::start(),
+        [],
+    ));
+
+    $repository->save($userAVersion);
+
+    // User B attempts to save the stale revision zero.
+    expect(fn () => $repository->save($userBVersion))
+        ->toThrow(WorkflowVersionConcurrencyException::class);
+
+    // User A's changes must remain intact.
+    $persistedVersion = WorkflowVersionModel::query()
+        ->where('public_id', $versionPublicId->toString())
+        ->firstOrFail();
+
+    expect($persistedVersion->revision)->toBe(1)
+        ->and($persistedVersion->nodes)->toHaveCount(1);
 });
