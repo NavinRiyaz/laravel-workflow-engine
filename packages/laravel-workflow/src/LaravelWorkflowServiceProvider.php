@@ -6,23 +6,55 @@ namespace NavinPrakash\LaravelWorkflow;
 
 use Illuminate\Support\ServiceProvider;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Identifiers\SymfonyUuidV7Generator;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowDefinitionRepository;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowVersionRepository;
 
 final class LaravelWorkflowServiceProvider extends ServiceProvider
 {
     /**
-     * Register package services in the Laravel container
+     * Register package services.
      */
     public function register(): void
     {
+        $this->mergeConfigFrom(
+            __DIR__.'/../config/laravel-workflow.php',
+            'laravel-workflow',
+        );
+
         $this->app->singleton(
             IdentifierGenerator::class,
             SymfonyUuidV7Generator::class,
         );
+
+        $this->app->singleton(
+            WorkflowDefinitionRepository::class,
+            EloquentWorkflowDefinitionRepository::class,
+        );
+
+        $this->app->singleton(
+            WorkflowVersionRepository::class,
+            EloquentWorkflowVersionRepository::class,
+        );
     }
 
     /**
-     * Bootstrap package resources
+     * Bootstrap package resources.
      */
-    public function boot(): void {}
+    public function boot(): void
+    {
+        $this->loadMigrationsFrom(
+            __DIR__.'/../database/migrations',
+        );
+
+        $this->publishes([
+            __DIR__.'/../database/migrations' => database_path('migrations'),
+        ], 'laravel-workflow-migrations');
+
+        $this->publishes([
+            __DIR__.'/../config/laravel-workflow.php' => config_path('laravel-workflow.php'),
+        ], 'laravel-workflow-config');
+    }
 }

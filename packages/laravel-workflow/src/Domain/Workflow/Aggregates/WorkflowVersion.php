@@ -17,6 +17,8 @@ final class WorkflowVersion
 {
     private WorkflowVersionStatus $status;
 
+    private int $revision = 0;
+
     /**
      * @var array<string, WorkflowNode>
      */
@@ -34,6 +36,11 @@ final class WorkflowVersion
         $this->status = WorkflowVersionStatus::Draft;
     }
 
+    public function revision(): int
+    {
+        return $this->revision;
+    }
+
     /**
      * @param  array<array-key, mixed>  $nodes
      * @param  array<array-key, mixed>  $transitions
@@ -44,9 +51,18 @@ final class WorkflowVersion
         WorkflowVersionStatus $status,
         array $nodes = [],
         array $transitions = [],
+        int $revision = 0,
     ): self {
+
+        if ($revision < 0) {
+            throw new InvalidArgumentException(
+                'A workflow version revision cannot be negative.'
+            );
+        }
+
         $version = new self($id, $workflowDefinitionId);
         $version->status = $status;
+        $version->revision = $revision;
 
         foreach ($nodes as $node) {
             if (! $node instanceof WorkflowNode) {

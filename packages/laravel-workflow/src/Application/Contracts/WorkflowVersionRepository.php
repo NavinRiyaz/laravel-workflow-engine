@@ -11,5 +11,5 @@ interface WorkflowVersionRepository
 {
     public function findById(PublicId $id): ?WorkflowVersion;
 
-    public function save(WorkflowVersion $version): void;
+    public function save(WorkflowVersion $version): WorkflowVersion;
 }

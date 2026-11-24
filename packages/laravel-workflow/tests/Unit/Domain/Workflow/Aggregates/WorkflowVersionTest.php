@@ -1016,3 +1016,35 @@ it('rejects validation evidence belonging to another workflow version', function
     expect(fn () => $otherVersion->publish($validationResult))
         ->toThrow(DomainException::class);
 });
+
+it('starts a new workflow version at revision zero', function (): void {
+    $version = new WorkflowVersion(
+        $this->versionId,
+        $this->definitionId,
+    );
+
+    expect($version->revision())->toBe(0);
+});
+
+it('restores the revision when reconstituting a workflow version', function (): void {
+    $version = WorkflowVersion::reconstitute(
+        $this->versionId,
+        $this->definitionId,
+        WorkflowVersionStatus::Draft,
+        revision: 5,
+    );
+
+    expect($version->revision())->toBe(5);
+});
+
+it('rejects a negative revision during reconstitution', function (): void {
+    expect(fn () => WorkflowVersion::reconstitute(
+        $this->versionId,
+        $this->definitionId,
+        WorkflowVersionStatus::Draft,
+        revision: -1,
+    ))->toThrow(
+        InvalidArgumentException::class,
+        'A workflow version revision cannot be negative.',
+    );
+});

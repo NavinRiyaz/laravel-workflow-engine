@@ -2109,9 +2109,10 @@
             "dist": {
                 "type": "path",
                 "url": "packages/laravel-workflow",
-                "reference": "15dfcf27738122c33d0b3ad90784713a3b3bf13a"
+                "reference": "2d7975e22275d9ad647291f32cbafa6738306d21"
             },
             "require": {
+                "illuminate/database": "^12.0 || ^13.0",
                 "illuminate/support": "^12.0 || ^13.0",
                 "php": "^8.5",
                 "symfony/uid": "^7.4 || ^8.0"

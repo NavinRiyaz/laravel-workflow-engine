@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace NavinPrakash\LaravelWorkflow\Tests\Unit\Application\UseCases;
+
+use DomainException;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionNotFound;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\PublishWorkflowVersion;
@@ -13,8 +16,9 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\TransitionType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Services\GraphValidator;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
+use RuntimeException;
 
-final class PublishWorkflowVersionTestRepository implements WorkflowVersionRepository
+final class PublishWorkflowVersionTest implements WorkflowVersionRepository
 {
     public ?WorkflowVersion $version = null;
 
@@ -31,10 +35,12 @@ final class PublishWorkflowVersionTestRepository implements WorkflowVersionRepos
         return $this->version;
     }
 
-    public function save(WorkflowVersion $version): void
+    public function save(WorkflowVersion $version): WorkflowVersion
     {
         $this->savedVersion = $version;
         $this->saveCalls++;
+
+        return $version;
     }
 }
 
@@ -74,7 +80,7 @@ function createPublishTestVersion(): WorkflowVersion
 }
 
 beforeEach(function (): void {
-    $this->repository = new PublishWorkflowVersionTestRepository;
+    $this->repository = new PublishWorkflowVersionTest;
     $this->validator = new GraphValidator;
 
     $this->useCase = new PublishWorkflowVersion(
@@ -171,7 +177,7 @@ it('propagates repository persistence failures', function (): void {
                 : null;
         }
 
-        public function save(WorkflowVersion $version): void
+        public function save(WorkflowVersion $version): WorkflowVersion
         {
             throw new RuntimeException('Persistence failed.');
         }

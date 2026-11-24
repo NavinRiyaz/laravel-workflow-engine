@@ -15,4 +15,45 @@ abstract class TestCase extends OrchestraTestCase
             LaravelWorkflowServiceProvider::class,
         ];
     }
+
+    protected function defineEnvironment($app): void
+    {
+        $connection = getenv('WORKFLOW_TEST_DB_CONNECTION') ?: 'sqlite';
+
+        if ($connection === 'sqlite') {
+            $app['config']->set('database.default', 'sqlite');
+
+            $app['config']->set('database.connections.sqlite', [
+                'driver' => 'sqlite',
+                'database' => ':memory:',
+                'prefix' => '',
+                'foreign_key_constraints' => true,
+            ]);
+
+            return;
+        }
+
+        if ($connection === 'pgsql') {
+            $app['config']->set('database.default', 'pgsql');
+
+            $app['config']->set('database.connections.pgsql', [
+                'driver' => 'pgsql',
+                'host' => getenv('WORKFLOW_TEST_DB_HOST') ?: '127.0.0.1',
+                'port' => getenv('WORKFLOW_TEST_DB_PORT') ?: '5432',
+                'database' => getenv('WORKFLOW_TEST_DB_DATABASE') ?: 'workflow_engine_test',
+                'username' => getenv('WORKFLOW_TEST_DB_USERNAME') ?: 'workflow_engine_test',
+                'password' => getenv('WORKFLOW_TEST_DB_PASSWORD') ?: '',
+                'charset' => 'utf8',
+                'prefix' => '',
+                'schema' => 'public',
+                'sslmode' => 'prefer',
+            ]);
+
+            return;
+        }
+
+        throw new \InvalidArgumentException(
+            sprintf('Unsupported workflow test database connection: %s', $connection),
+        );
+    }
 }
