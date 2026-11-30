@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace NavinPrakash\LaravelWorkflow\Application\Services;
 
 use LogicException;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
@@ -33,6 +34,7 @@ final readonly class WorkflowExecutionService
         private WorkflowVersionRepository $workflowVersionRepository,
         private IdentifierGenerator $identifierGenerator,
         private NodeHandlerRegistry $nodeHandlerRegistry,
+        private Clock $clock,
     ) {}
 
     /**
@@ -103,6 +105,23 @@ final readonly class WorkflowExecutionService
         );
     }
 
+    public function heartbeat(
+        PublicId $instanceId,
+        PublicId $tokenId,
+        PublicId $claimId,
+    ): ExecutionState {
+        return $this->executionRepository->heartbeatToken(
+            instanceId: $instanceId,
+            tokenId: $tokenId,
+            claimId: $claimId,
+            now: $this->clock->now(),
+            leaseDurationSeconds: (int) config(
+                'laravel-workflow.execution.lease_duration_seconds',
+                60,
+            ),
+        );
+    }
+
     public function run(PublicId $workflowInstanceId): ExecutionState
     {
         $state = $this->findExecution($workflowInstanceId);
@@ -130,6 +149,80 @@ final readonly class WorkflowExecutionService
             $state = $this->save($state);
         }
 
+        return $this->execute($state, $version);
+    }
+
+    public function recover(PublicId $workflowInstanceId): ExecutionState
+    {
+        $state = $this->findExecution($workflowInstanceId);
+
+        if ($state->instance()->status() !== WorkflowInstanceStatus::Running) {
+            throw new LogicException(
+                'Only a running workflow execution can be recovered.',
+            );
+        }
+
+        $token = $this->singleToken($state);
+
+        if ($token->status() !== ExecutionTokenStatus::Running) {
+            throw new LogicException(
+                'Only a running execution token can be recovered.',
+            );
+        }
+
+        $version = $this->findWorkflowVersion($state);
+
+        $node = $version->node($token->currentWorkflowNodeId());
+
+        if ($node === null) {
+            throw new LogicException(
+                'The execution token references an unknown workflow node.',
+            );
+        }
+
+        if ($node->type()->isStart() || $node->type()->isEnd()) {
+            throw new LogicException(
+                'Only a running task node can be recovered.',
+            );
+        }
+
+        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+
+        if ($nodeExecution->status() !== NodeExecutionStatus::Running) {
+            throw new LogicException(
+                'Only a running node execution can be recovered.',
+            );
+        }
+
+        $newClaimId = $this->identifierGenerator->generate();
+
+        $recoveredState = $this->executionRepository->recoverToken(
+            state: $state,
+            tokenId: $token->id(),
+            newClaimId: $newClaimId,
+            now: $this->clock->now(),
+            leaseDurationSeconds: (int) config(
+                'laravel-workflow.execution.lease_duration_seconds',
+                60,
+            ),
+            maxAttempts: (int) config(
+                'laravel-workflow.execution.max_attempts',
+                3,
+            ),
+        );
+
+        return $this->execute(
+            state: $recoveredState,
+            version: $version,
+            recoveredClaimId: $newClaimId,
+        );
+    }
+
+    private function execute(
+        ExecutionState $state,
+        WorkflowVersion $version,
+        ?PublicId $recoveredClaimId = null,
+    ): ExecutionState {
         while (true) {
             $token = $this->singleToken($state);
 
@@ -148,9 +241,21 @@ final readonly class WorkflowExecutionService
                 continue;
             }
 
-            if ($token->status() === ExecutionTokenStatus::Running) {
+            if (
+                $token->status() === ExecutionTokenStatus::Running
+                && $recoveredClaimId === null
+            ) {
                 throw new LogicException(
                     'The execution token is already running.',
+                );
+            }
+
+            if (
+                $token->status() !== ExecutionTokenStatus::Ready
+                && $token->status() !== ExecutionTokenStatus::Running
+            ) {
+                throw new LogicException(
+                    'The execution token is not ready to execute.',
                 );
             }
 
@@ -165,6 +270,12 @@ final readonly class WorkflowExecutionService
             $nodeExecution = $this->findCurrentNodeExecution($state, $node);
 
             if ($node->type()->isStart()) {
+                if ($recoveredClaimId !== null) {
+                    throw new LogicException(
+                        'A start node cannot be resumed through execution recovery.',
+                    );
+                }
+
                 $token->start();
                 $nodeExecution->start();
                 $nodeExecution->complete();
@@ -175,6 +286,12 @@ final readonly class WorkflowExecutionService
             }
 
             if ($node->type()->isEnd()) {
+                if ($recoveredClaimId !== null) {
+                    throw new LogicException(
+                        'An end node cannot be resumed through execution recovery.',
+                    );
+                }
+
                 $token->start();
                 $nodeExecution->start();
                 $nodeExecution->complete();
@@ -184,32 +301,64 @@ final readonly class WorkflowExecutionService
                 return $this->save($state);
             }
 
-            if ($nodeExecution->status() === NodeExecutionStatus::Pending) {
-                $nodeExecution->start();
-            } elseif ($nodeExecution->status() !== NodeExecutionStatus::Running) {
-                throw new LogicException(
-                    'The current node execution is not ready to run.',
+            if ($recoveredClaimId !== null) {
+                if (
+                    $token->status() !== ExecutionTokenStatus::Running
+                    || $nodeExecution->status() !== NodeExecutionStatus::Running
+                ) {
+                    throw new LogicException(
+                        'The recovered execution is not in a valid running state.',
+                    );
+                }
+
+                $claimId = $recoveredClaimId;
+            } else {
+                if ($nodeExecution->status() === NodeExecutionStatus::Pending) {
+                    $nodeExecution->start();
+                } elseif ($nodeExecution->status() !== NodeExecutionStatus::Running) {
+                    throw new LogicException(
+                        'The current node execution is not ready to run.',
+                    );
+                }
+
+                $claimId = $this->identifierGenerator->generate();
+
+                // Atomically claim the token before invoking user code.
+                $state = $this->executionRepository->claimToken(
+                    state: $state,
+                    tokenId: $token->id(),
+                    claimId: $claimId,
+                    now: $this->clock->now(),
+                    leaseDurationSeconds: (int) config(
+                        'laravel-workflow.execution.lease_duration_seconds',
+                        60,
+                    ),
+                    maxAttempts: (int) config(
+                        'laravel-workflow.execution.max_attempts',
+                        3,
+                    ),
                 );
+
+                // Always use entities from the latest persisted state.
+                $token = $this->singleToken($state);
+
+                $nodeExecution = $this->findCurrentNodeExecution(
+                    $state,
+                    $node,
+                );
+
+                if ($nodeExecution->status() === NodeExecutionStatus::Pending) {
+                    $nodeExecution->start();
+                }
             }
-
-            $token->start();
-
-            // Persist the claim before invoking user code.
-            $state = $this->save($state);
-
-            // Always use entities from the latest persisted state.
-            $token = $this->singleToken($state);
-
-            $nodeExecution = $this->findCurrentNodeExecution(
-                $state,
-                $node,
-            );
 
             try {
                 $handler = $this->nodeHandlerRegistry->get($node->type());
 
                 $result = $handler->handle(new ExecutionInput(
                     workflowInstanceId: $state->instance()->id(),
+                    tokenId: $token->id(),
+                    claimId: $claimId,
                     nodeExecutionId: $nodeExecution->id(),
                     node: $node,
                     context: $state->instance()->executionContext(),
@@ -219,7 +368,11 @@ final readonly class WorkflowExecutionService
                 $token->fail();
                 $state->instance()->fail();
 
-                $this->save($state);
+                $this->saveClaimed(
+                    state: $state,
+                    tokenId: $token->id(),
+                    claimId: $claimId,
+                );
 
                 throw $exception;
             }
@@ -231,12 +384,25 @@ final readonly class WorkflowExecutionService
                 $state->instance()->wait();
                 $token->wait();
 
-                return $this->save($state);
+                return $this->saveClaimed(
+                    state: $state,
+                    tokenId: $token->id(),
+                    claimId: $claimId,
+                );
             }
 
             $nodeExecution->complete($result->output());
 
-            $state = $this->advance($state, $version, $token, $node);
+            $state = $this->advance(
+                state: $state,
+                version: $version,
+                token: $token,
+                currentNode: $node,
+                claimId: $claimId,
+            );
+
+            // A recovery claim belongs only to the node being recovered.
+            $recoveredClaimId = null;
         }
     }
 
@@ -280,11 +446,20 @@ final readonly class WorkflowExecutionService
         ExecutionState $state,
         ExecutionToken $token,
         string $message,
+        ?PublicId $claimId = null,
     ): never {
         $token->fail();
         $state->instance()->fail();
 
-        $this->save($state);
+        if ($claimId === null) {
+            $this->save($state);
+        } else {
+            $this->saveClaimed(
+                state: $state,
+                tokenId: $token->id(),
+                claimId: $claimId,
+            );
+        }
 
         throw new LogicException($message);
     }
@@ -294,6 +469,7 @@ final readonly class WorkflowExecutionService
         WorkflowVersion $version,
         ExecutionToken $token,
         WorkflowNode $currentNode,
+        ?PublicId $claimId = null,
     ): ExecutionState {
         $outgoing = array_values(array_filter(
             $version->transitions(),
@@ -307,6 +483,7 @@ final readonly class WorkflowExecutionService
                 $state,
                 $token,
                 'The sequential execution engine requires exactly one outgoing transition per non-end node.',
+                $claimId,
             );
         }
 
@@ -321,6 +498,7 @@ final readonly class WorkflowExecutionService
                 $state,
                 $token,
                 'The sequential execution engine does not support this transition type.',
+                $claimId,
             );
         }
 
@@ -331,6 +509,7 @@ final readonly class WorkflowExecutionService
                 $state,
                 $token,
                 'A workflow transition references an unknown target node.',
+                $claimId,
             );
         }
 
@@ -342,8 +521,16 @@ final readonly class WorkflowExecutionService
             workflowNodeId: $target->id(),
         );
 
-        return $this->save(
-            $state->withNodeExecution($nextNodeExecution),
+        $nextState = $state->withNodeExecution($nextNodeExecution);
+
+        if ($claimId === null) {
+            return $this->save($nextState);
+        }
+
+        return $this->saveClaimed(
+            state: $nextState,
+            tokenId: $token->id(),
+            claimId: $claimId,
         );
     }
 
@@ -421,6 +608,20 @@ final readonly class WorkflowExecutionService
                 WorkflowInstanceStatus::Cancelled,
             ],
             true,
+        );
+    }
+
+    private function saveClaimed(
+        ExecutionState $state,
+        PublicId $tokenId,
+        PublicId $claimId,
+    ): ExecutionState {
+        return $this->executionRepository->saveClaimed(
+            state: $state,
+            expectedRevision: $state->revision(),
+            tokenId: $tokenId,
+            claimId: $claimId,
+            now: $this->clock->now(),
         );
     }
 

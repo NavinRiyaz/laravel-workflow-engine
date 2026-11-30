@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Application\Contracts;
 
+use DateTimeImmutable;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionState;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 
@@ -30,5 +31,51 @@ interface ExecutionRepository
     public function save(
         ExecutionState $state,
         int $expectedRevision,
+    ): ExecutionState;
+
+    /**
+     * Atomically claim a ready execution token for a worker.
+     */
+    public function claimToken(
+        ExecutionState $state,
+        PublicId $tokenId,
+        PublicId $claimId,
+        DateTimeImmutable $now,
+        int $leaseDurationSeconds,
+        int $maxAttempts,
+    ): ExecutionState;
+
+    /**
+     * Renew an active worker's lease without incrementing execution revision.
+     */
+    public function heartbeatToken(
+        PublicId $instanceId,
+        PublicId $tokenId,
+        PublicId $claimId,
+        DateTimeImmutable $now,
+        int $leaseDurationSeconds,
+    ): ExecutionState;
+
+    /**
+     * Atomically recover an expired execution token.
+     */
+    public function recoverToken(
+        ExecutionState $state,
+        PublicId $tokenId,
+        PublicId $newClaimId,
+        DateTimeImmutable $now,
+        int $leaseDurationSeconds,
+        int $maxAttempts,
+    ): ExecutionState;
+
+    /**
+     * Persist execution results only when the supplied worker still owns the token.
+     */
+    public function saveClaimed(
+        ExecutionState $state,
+        int $expectedRevision,
+        PublicId $tokenId,
+        PublicId $claimId,
+        DateTimeImmutable $now,
     ): ExecutionState;
 }

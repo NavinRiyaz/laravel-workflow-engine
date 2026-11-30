@@ -11,6 +11,8 @@ use Symfony\Component\Uid\Uuid;
 
 it('holds the data required by a node handler', function (): void {
     $instanceId = PublicId::fromString((string) Uuid::v7());
+    $tokenId = PublicId::fromString((string) Uuid::v7());
+    $claimId = PublicId::fromString((string) Uuid::v7());
     $executionId = PublicId::fromString((string) Uuid::v7());
 
     $node = new WorkflowNode(
@@ -26,12 +28,16 @@ it('holds the data required by a node handler', function (): void {
 
     $input = new ExecutionInput(
         workflowInstanceId: $instanceId,
+        tokenId: $tokenId,
+        claimId: $claimId,
         nodeExecutionId: $executionId,
         node: $node,
         context: $context,
     );
 
     expect($input->workflowInstanceId()->equals($instanceId))->toBeTrue()
+        ->and($input->tokenId()->equals($tokenId))->toBeTrue()
+        ->and($input->claimId()->equals($claimId))->toBeTrue()
         ->and($input->nodeExecutionId()->equals($executionId))->toBeTrue()
         ->and($input->node())->toBe($node)
         ->and($input->context())->toBe($context);

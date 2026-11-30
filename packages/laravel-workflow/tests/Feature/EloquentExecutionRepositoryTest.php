@@ -5,7 +5,9 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionState;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionAttemptsExceededException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyException;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionTokenOwnershipException;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
@@ -265,4 +267,297 @@ it('persists and restores output from a waiting node execution', function (): vo
         ->toBe(NodeExecutionStatus::Waiting)
         ->and($saved->nodeExecutions()[0]->output())
         ->toBe($output);
+});
+
+it('persists and restores an active execution lease', function (): void {
+    $created = $this->repository->create(
+        makeExecutionState(
+            $this->workflowVersionId,
+            $this->startNodeId,
+        )
+    );
+
+    $claimId = PublicId::fromString((string) Str::uuid7());
+
+    $claimedAt = new DateTimeImmutable('2026-11-26T10:00:00+00:00');
+
+    $heartbeatAt = new DateTimeImmutable('2026-11-26T10:00:30+00:00');
+
+    $created->instance()->start();
+
+    $token = $created->executionTokens()[0];
+
+    $token->ready();
+    $token->claim($claimId, $claimedAt, 60);
+    $token->heartbeat($claimId, $heartbeatAt, 60);
+
+    $saved = $this->repository->save($created, 0);
+
+    $restoredToken = $saved->executionTokens()[0];
+    $lease = $restoredToken->lease();
+
+    expect($saved->revision())->toBe(1)
+        ->and($restoredToken->status())
+        ->toBe(ExecutionTokenStatus::Running)
+        ->and($restoredToken->attemptCount())->toBe(1)
+        ->and($lease)->not->toBeNull()
+        ->and($lease->claimId()->toString())
+        ->toBe($claimId->toString())
+        ->and($lease->claimedAt()->getTimestamp())
+        ->toBe($claimedAt->getTimestamp())
+        ->and($lease->heartbeatAt()->getTimestamp())
+        ->toBe($heartbeatAt->getTimestamp())
+        ->and($lease->expiresAt()->getTimestamp())
+        ->toBe($heartbeatAt->modify('+60 seconds')->getTimestamp());
+
+    $model = ExecutionTokenModel::query()
+        ->where('public_id', $restoredToken->id()->toString())
+        ->firstOrFail();
+
+    expect($model->claim_id)->toBe($claimId->toString())
+        ->and($model->attempt_count)->toBe(1)
+        ->and($model->lease_expires_at)->not->toBeNull();
+});
+
+it('clears a completed token lease while preserving its attempt count', function (): void {
+    $created = $this->repository->create(
+        makeExecutionState(
+            $this->workflowVersionId,
+            $this->startNodeId,
+        )
+    );
+
+    $created->instance()->start();
+
+    $token = $created->executionTokens()[0];
+
+    $token->ready();
+    $token->claim(
+        PublicId::fromString((string) Str::uuid7()),
+        new DateTimeImmutable('2026-11-26T10:00:00+00:00'),
+        60,
+    );
+
+    $claimed = $this->repository->save($created, 0);
+
+    $claimedToken = $claimed->executionTokens()[0];
+
+    $claimedToken->complete();
+
+    $completed = $this->repository->save($claimed, 1);
+
+    $restoredToken = $completed->executionTokens()[0];
+
+    expect($completed->revision())->toBe(2)
+        ->and($restoredToken->status())
+        ->toBe(ExecutionTokenStatus::Completed)
+        ->and($restoredToken->attemptCount())->toBe(1)
+        ->and($restoredToken->lease())->toBeNull();
+
+    $model = ExecutionTokenModel::query()
+        ->where('public_id', $restoredToken->id()->toString())
+        ->firstOrFail();
+
+    expect($model->claim_id)->toBeNull()
+        ->and($model->claimed_at)->toBeNull()
+        ->and($model->heartbeat_at)->toBeNull()
+        ->and($model->lease_expires_at)->toBeNull()
+        ->and($model->attempt_count)->toBe(1);
+});
+
+it('recovers a token after its execution lease expires', function (): void {
+    $created = $this->repository->create(
+        makeExecutionState(
+            $this->workflowVersionId,
+            $this->startNodeId,
+        )
+    );
+
+    $originalClaimId = PublicId::fromString((string) Str::uuid7());
+    $newClaimId = PublicId::fromString((string) Str::uuid7());
+
+    $claimedAt = new DateTimeImmutable('2026-11-26T10:00:00+00:00');
+    $recoveredAt = $claimedAt->modify('+61 seconds');
+
+    $created->instance()->start();
+    $created->nodeExecutions()[0]->start();
+
+    $token = $created->executionTokens()[0];
+    $token->ready();
+    $token->claim($originalClaimId, $claimedAt, 60);
+
+    $claimed = $this->repository->save($created, 0);
+
+    $recovered = $this->repository->recoverToken(
+        state: $claimed,
+        tokenId: $token->id(),
+        newClaimId: $newClaimId,
+        now: $recoveredAt,
+        leaseDurationSeconds: 60,
+        maxAttempts: 3,
+    );
+
+    $recoveredToken = $recovered->executionTokens()[0];
+    $lease = $recoveredToken->lease();
+
+    expect($recovered->revision())->toBe(2)
+        ->and($recoveredToken->status())
+        ->toBe(ExecutionTokenStatus::Running)
+        ->and($recoveredToken->attemptCount())->toBe(2)
+        ->and($lease)->not->toBeNull()
+        ->and($lease->claimId()->toString())
+        ->toBe($newClaimId->toString())
+        ->and($lease->claimedAt()->getTimestamp())
+        ->toBe($recoveredAt->getTimestamp())
+        ->and($recovered->nodeExecutions()[0]->status())
+        ->toBe(NodeExecutionStatus::Running);
+});
+
+it('does not recover a token while its execution lease is still active', function (): void {
+    $created = $this->repository->create(
+        makeExecutionState(
+            $this->workflowVersionId,
+            $this->startNodeId,
+        )
+    );
+
+    $originalClaimId = PublicId::fromString((string) Str::uuid7());
+
+    $claimedAt = new DateTimeImmutable('2026-11-26T10:00:00+00:00');
+    $recoveryAttemptAt = $claimedAt->modify('+30 seconds');
+
+    $created->instance()->start();
+    $created->nodeExecutions()[0]->start();
+
+    $token = $created->executionTokens()[0];
+    $token->ready();
+    $token->claim($originalClaimId, $claimedAt, 60);
+
+    $claimed = $this->repository->save($created, 0);
+
+    expect(fn () => $this->repository->recoverToken(
+        state: $claimed,
+        tokenId: $token->id(),
+        newClaimId: PublicId::fromString((string) Str::uuid7()),
+        now: $recoveryAttemptAt,
+        leaseDurationSeconds: 60,
+        maxAttempts: 1,
+    ))->toThrow(
+        DomainException::class,
+        'An execution token cannot be recovered before its lease expires.',
+    );
+
+    $persisted = $this->repository->findById($claimed->instance()->id());
+
+    expect($persisted)->not->toBeNull()
+        ->and($persisted->revision())->toBe(1)
+        ->and($persisted->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Running)
+        ->and($persisted->executionTokens()[0]->attemptCount())->toBe(1)
+        ->and($persisted->executionTokens()[0]->lease()->claimId()->toString())
+        ->toBe($originalClaimId->toString());
+});
+
+it('fails the execution atomically when recovery attempts are exhausted', function (): void {
+    $created = $this->repository->create(
+        makeExecutionState(
+            $this->workflowVersionId,
+            $this->startNodeId,
+        )
+    );
+
+    $claimId = PublicId::fromString((string) Str::uuid7());
+
+    $claimedAt = new DateTimeImmutable('2026-11-26T10:00:00+00:00');
+    $recoveryAt = $claimedAt->modify('+61 seconds');
+
+    $created->instance()->start();
+    $created->nodeExecutions()[0]->start();
+
+    $token = $created->executionTokens()[0];
+    $token->ready();
+    $token->claim($claimId, $claimedAt, 60);
+
+    $claimed = $this->repository->save($created, 0);
+
+    expect(fn () => $this->repository->recoverToken(
+        state: $claimed,
+        tokenId: $token->id(),
+        newClaimId: PublicId::fromString((string) Str::uuid7()),
+        now: $recoveryAt,
+        leaseDurationSeconds: 60,
+        maxAttempts: 1,
+    ))->toThrow(ExecutionAttemptsExceededException::class);
+
+    $persisted = $this->repository->findById(
+        $claimed->instance()->id()
+    );
+
+    expect($persisted)->not->toBeNull()
+        ->and($persisted->revision())->toBe(2)
+        ->and($persisted->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Failed)
+        ->and($persisted->nodeExecutions()[0]->status())
+        ->toBe(NodeExecutionStatus::Failed)
+        ->and($persisted->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Failed)
+        ->and($persisted->executionTokens()[0]->attemptCount())->toBe(1)
+        ->and($persisted->executionTokens()[0]->lease())->toBeNull();
+});
+
+it('rejects a heartbeat from the previous worker after token recovery', function (): void {
+    $created = $this->repository->create(
+        makeExecutionState(
+            $this->workflowVersionId,
+            $this->startNodeId,
+        )
+    );
+
+    $originalClaimId = PublicId::fromString((string) Str::uuid7());
+    $newClaimId = PublicId::fromString((string) Str::uuid7());
+
+    $claimedAt = new DateTimeImmutable('2026-11-26T10:00:00+00:00');
+    $recoveredAt = $claimedAt->modify('+61 seconds');
+    $staleHeartbeatAt = $recoveredAt->modify('+1 second');
+
+    $created->instance()->start();
+    $created->nodeExecutions()[0]->start();
+
+    $token = $created->executionTokens()[0];
+    $token->ready();
+    $token->claim($originalClaimId, $claimedAt, 60);
+
+    $claimed = $this->repository->save($created, 0);
+
+    $recovered = $this->repository->recoverToken(
+        state: $claimed,
+        tokenId: $token->id(),
+        newClaimId: $newClaimId,
+        now: $recoveredAt,
+        leaseDurationSeconds: 60,
+        maxAttempts: 3,
+    );
+
+    expect(fn () => $this->repository->heartbeatToken(
+        instanceId: $recovered->instance()->id(),
+        tokenId: $token->id(),
+        claimId: $originalClaimId,
+        now: $staleHeartbeatAt,
+        leaseDurationSeconds: 60,
+    ))->toThrow(ExecutionTokenOwnershipException::class);
+
+    $persisted = $this->repository->findById(
+        $recovered->instance()->id(),
+    );
+
+    expect($persisted)->not->toBeNull()
+        ->and($persisted->revision())->toBe(2)
+        ->and($persisted->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Running)
+        ->and($persisted->executionTokens()[0]->attemptCount())
+        ->toBe(2)
+        ->and($persisted->executionTokens()[0]->lease()->claimId()->toString())
+        ->toBe($newClaimId->toString())
+        ->and($persisted->executionTokens()[0]->lease()->heartbeatAt()->getTimestamp())
+        ->toBe($recoveredAt->getTimestamp());
 });

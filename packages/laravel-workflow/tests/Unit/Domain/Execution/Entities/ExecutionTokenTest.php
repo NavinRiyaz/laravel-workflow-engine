@@ -133,3 +133,137 @@ it('rejects invalid lifecycle transitions', function (): void {
     expect(fn () => $token->fail())->toThrow(DomainException::class)
         ->and(fn () => $token->ready())->toThrow(DomainException::class);
 });
+
+it('claims a ready token with a worker lease', function (): void {
+    $token = createExecutionToken();
+    $claimId = PublicId::fromString((string) Uuid::v7());
+    $now = new DateTimeImmutable('2026-11-26 10:00:00 UTC');
+
+    $token->ready();
+    $token->claim($claimId, $now, 60);
+
+    expect($token->status())->toBe(ExecutionTokenStatus::Running)
+        ->and($token->attemptCount())->toBe(1)
+        ->and($token->lease()?->claimId()->equals($claimId))->toBeTrue();
+});
+
+it('renews a lease only for its current owner', function (): void {
+    $token = createExecutionToken();
+    $claimId = PublicId::fromString((string) Uuid::v7());
+
+    $token->ready();
+    $token->claim(
+        $claimId,
+        new DateTimeImmutable('2026-11-26 10:00:00 UTC'),
+        60,
+    );
+
+    $token->heartbeat(
+        $claimId,
+        new DateTimeImmutable('2026-11-26 10:00:30 UTC'),
+        60,
+    );
+
+    expect($token->lease()?->heartbeatAt()->getTimestamp())
+        ->toBe((new DateTimeImmutable('2026-11-26 10:00:30 UTC'))->getTimestamp());
+
+    $wrongClaimId = PublicId::fromString((string) Uuid::v7());
+
+    expect(fn () => $token->heartbeat(
+        $wrongClaimId,
+        new DateTimeImmutable('2026-11-26 10:00:40 UTC'),
+        60,
+    ))->toThrow(DomainException::class);
+});
+
+it('recovers an expired token with a new claim', function (): void {
+    $token = createExecutionToken();
+
+    $firstClaimId = PublicId::fromString((string) Uuid::v7());
+    $secondClaimId = PublicId::fromString((string) Uuid::v7());
+
+    $token->ready();
+    $token->claim(
+        $firstClaimId,
+        new DateTimeImmutable('2026-11-26 10:00:00 UTC'),
+        60,
+    );
+
+    $token->recover(
+        $secondClaimId,
+        new DateTimeImmutable('2026-11-26 10:01:00 UTC'),
+        60,
+    );
+
+    expect($token->attemptCount())->toBe(2)
+        ->and($token->lease()?->claimId()->equals($secondClaimId))->toBeTrue()
+        ->and($token->lease()?->claimId()->equals($firstClaimId))->toBeFalse()
+        ->and($token->status())->toBe(ExecutionTokenStatus::Running);
+});
+
+it('rejects recovery before lease expiration', function (): void {
+    $token = createExecutionToken();
+
+    $claimId = PublicId::fromString((string) Uuid::v7());
+
+    $token->ready();
+    $token->claim(
+        $claimId,
+        new DateTimeImmutable('2026-11-26 10:00:00 UTC'),
+        60,
+    );
+
+    expect(fn () => $token->recover(
+        PublicId::fromString((string) Uuid::v7()),
+        new DateTimeImmutable('2026-11-26 10:00:30 UTC'),
+        60,
+    ))->toThrow(DomainException::class);
+});
+
+it('clears the active lease when execution completes', function (): void {
+    $token = createExecutionToken();
+
+    $token->ready();
+    $token->claim(
+        PublicId::fromString((string) Uuid::v7()),
+        new DateTimeImmutable('2026-11-26 10:00:00 UTC'),
+        60,
+    );
+
+    $token->complete();
+
+    expect($token->lease())->toBeNull()
+        ->and($token->attemptCount())->toBe(1)
+        ->and($token->status())->toBe(ExecutionTokenStatus::Completed);
+});
+
+it('resets the attempt count when moving to the next node', function (): void {
+    $token = createExecutionToken();
+
+    $firstClaimId = PublicId::fromString((string) Uuid::v7());
+    $recoveryClaimId = PublicId::fromString((string) Uuid::v7());
+    $nextNodeId = PublicId::fromString((string) Uuid::v7());
+
+    $token->ready();
+
+    $token->claim(
+        $firstClaimId,
+        new DateTimeImmutable('2026-11-26 10:00:00 UTC'),
+        60,
+    );
+
+    $token->recover(
+        $recoveryClaimId,
+        new DateTimeImmutable('2026-11-26 10:01:00 UTC'),
+        60,
+    );
+
+    expect($token->attemptCount())->toBe(2);
+
+    $token->moveTo($nextNodeId);
+
+    expect($token->currentWorkflowNodeId()->equals($nextNodeId))->toBeTrue()
+        ->and($token->status())->toBe(ExecutionTokenStatus::Ready)
+        ->and($token->attemptCount())->toBe(0)
+        ->and($token->lease())->toBeNull();
+});

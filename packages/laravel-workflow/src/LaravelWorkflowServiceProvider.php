@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace NavinPrakash\LaravelWorkflow;
 
 use Illuminate\Support\ServiceProvider;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
@@ -14,6 +15,7 @@ use NavinPrakash\LaravelWorkflow\Infrastructure\Identifiers\SymfonyUuidV7Generat
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowDefinitionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowVersionRepository;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Time\SystemClock;
 
 final class LaravelWorkflowServiceProvider extends ServiceProvider
 {
@@ -49,6 +51,11 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
 
         $this->app->singleton(
             NodeHandlerRegistry::class,
+        );
+
+        $this->app->singleton(
+            Clock::class,
+            SystemClock::class
         );
     }
 

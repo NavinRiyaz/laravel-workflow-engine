@@ -12,6 +12,8 @@ final readonly class ExecutionInput
 {
     public function __construct(
         private PublicId $workflowInstanceId,
+        private PublicId $tokenId,
+        private PublicId $claimId,
         private PublicId $nodeExecutionId,
         private WorkflowNode $node,
         private ExecutionContext $context,
@@ -20,6 +22,16 @@ final readonly class ExecutionInput
     public function workflowInstanceId(): PublicId
     {
         return $this->workflowInstanceId;
+    }
+
+    public function tokenId(): PublicId
+    {
+        return $this->tokenId;
+    }
+
+    public function claimId(): PublicId
+    {
+        return $this->claimId;
     }
 
     public function nodeExecutionId(): PublicId

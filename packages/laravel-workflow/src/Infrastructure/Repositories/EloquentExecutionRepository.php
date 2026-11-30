@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Infrastructure\Repositories;
 
+use DateTimeImmutable;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionState;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionAttemptsExceededException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyException;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionTokenOwnershipException;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
@@ -16,6 +19,7 @@ use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowInstanceStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\ValueObjects\ExecutionContext;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\ValueObjects\ExecutionLease;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\ExecutionTokenModel;
@@ -162,6 +166,55 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 $nodeIds,
             );
 
+            $leaseColumns = [
+                $tokenModel->claim_id,
+                $tokenModel->claimed_at,
+                $tokenModel->heartbeat_at,
+                $tokenModel->lease_expires_at,
+            ];
+
+            $hasLease = $tokenModel->claim_id !== null;
+
+            foreach ($leaseColumns as $column) {
+                if (($column !== null) !== $hasLease) {
+                    throw new LogicException(
+                        'An execution token contains incomplete lease data.'
+                    );
+                }
+            }
+
+            $lease = null;
+
+            if ($hasLease) {
+                if ((int) $tokenModel->attempt_count < 1) {
+                    throw new LogicException(
+                        'An execution token with an active lease must have at least one attempt.'
+                    );
+                }
+
+                $claimedAt = $tokenModel->claimed_at;
+                $heartbeatAt = $tokenModel->heartbeat_at;
+                $expiresAt = $tokenModel->lease_expires_at;
+
+                if (
+                    $claimedAt === null
+                    || $heartbeatAt === null
+                    || $expiresAt === null
+                ) {
+                    throw new LogicException(
+                        'An execution token contains incomplete lease timestamps.'
+                    );
+                }
+
+                $lease = ExecutionLease::reconstitute(
+                    claimId: PublicId::fromString((string) $tokenModel->claim_id),
+                    claimedAt: DateTimeImmutable::createFromInterface($claimedAt),
+                    heartbeatAt: DateTimeImmutable::createFromInterface($heartbeatAt),
+                    expiresAt: DateTimeImmutable::createFromInterface($expiresAt),
+                    attemptCount: (int) $tokenModel->attempt_count,
+                );
+            }
+
             $executionTokens[] = ExecutionToken::reconstitute(
                 id: PublicId::fromString((string) $tokenModel->public_id),
                 workflowInstanceId: $workflowInstance->id(),
@@ -169,6 +222,8 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 status: ExecutionTokenStatus::from(
                     (string) $tokenModel->status
                 ),
+                attemptCount: (int) $tokenModel->attempt_count,
+                lease: $lease,
             );
         }
 
@@ -264,6 +319,615 @@ final class EloquentExecutionRepository implements ExecutionRepository
         return $this->findById($state->instance()->id())
             ?? throw new LogicException(
                 'The saved workflow execution could not be reconstituted.'
+            );
+    }
+
+    public function saveClaimed(
+        ExecutionState $state,
+        int $expectedRevision,
+        PublicId $tokenId,
+        PublicId $claimId,
+        DateTimeImmutable $now,
+    ): ExecutionState {
+        $instanceId = $state->instance()->id();
+
+        if ($expectedRevision < 0 || $state->revision() !== $expectedRevision) {
+            throw ExecutionConcurrencyException::forInstance(
+                $instanceId->toString()
+            );
+        }
+
+        if ($expectedRevision === PHP_INT_MAX) {
+            throw new LogicException(
+                'The workflow execution revision cannot be incremented further.'
+            );
+        }
+
+        DB::transaction(function () use (
+            $state,
+            $expectedRevision,
+            $instanceId,
+            $tokenId,
+            $claimId,
+            $now,
+        ): void {
+            $instance = WorkflowInstanceModel::query()
+                ->where('public_id', $instanceId->toString())
+                ->lockForUpdate()
+                ->first();
+
+            if ($instance === null) {
+                throw new LogicException(
+                    'The workflow execution does not exist.'
+                );
+            }
+
+            if ((int) $instance->execution_revision !== $expectedRevision) {
+                throw ExecutionConcurrencyException::forInstance(
+                    $instanceId->toString()
+                );
+            }
+
+            $tokenModel = ExecutionTokenModel::query()
+                ->where('public_id', $tokenId->toString())
+                ->where('workflow_instance_id', $instance->getKey())
+                ->lockForUpdate()
+                ->first();
+
+            if (
+                $tokenModel === null
+                || $tokenModel->status !== ExecutionTokenStatus::Running->value
+                || $tokenModel->claim_id !== $claimId->toString()
+                || $tokenModel->lease_expires_at === null
+                || $tokenModel->heartbeat_at === null
+            ) {
+                throw ExecutionTokenOwnershipException::forToken(
+                    $tokenId->toString()
+                );
+            }
+
+            $persistedExpiresAt = DateTimeImmutable::createFromInterface(
+                $tokenModel->lease_expires_at
+            );
+
+            if ($persistedExpiresAt <= $now) {
+                throw ExecutionTokenOwnershipException::forToken(
+                    $tokenId->toString()
+                );
+            }
+
+            $claimedToken = null;
+
+            foreach ($state->executionTokens() as $candidate) {
+                if ($candidate->id()->equals($tokenId)) {
+                    $claimedToken = $candidate;
+
+                    break;
+                }
+            }
+
+            $lease = $claimedToken?->lease();
+
+            if (
+                $claimedToken === null
+                || $claimedToken->status() === ExecutionTokenStatus::Running
+                || $lease !== null
+            ) {
+                throw ExecutionTokenOwnershipException::forToken(
+                    $tokenId->toString()
+                );
+            }
+
+            $version = WorkflowVersionModel::query()
+                ->find($instance->workflow_version_id);
+
+            if (
+                $version === null
+                || (string) $version->public_id
+                !== $state->instance()->workflowVersionId()->toString()
+            ) {
+                throw new LogicException(
+                    'The workflow execution cannot be moved to another workflow version.'
+                );
+            }
+
+            $nodeIds = $this->nodeIdMap((int) $version->getKey());
+
+            $instance->update([
+                'status' => $state->instance()->status()->value,
+                'context' => $state->instance()->executionContext()->data(),
+                'context_version' => $state->instance()->executionContext()->version(),
+            ]);
+
+            foreach ($state->nodeExecutions() as $nodeExecution) {
+                $this->persistNodeExecution(
+                    $nodeExecution,
+                    $instance,
+                    (int) $version->getKey(),
+                    $nodeIds,
+                );
+            }
+
+            foreach ($state->executionTokens() as $token) {
+                $this->persistExecutionToken(
+                    $token,
+                    $instance,
+                    (int) $version->getKey(),
+                    $nodeIds,
+                );
+            }
+
+            $instance->update([
+                'execution_revision' => $expectedRevision + 1,
+            ]);
+        });
+
+        return $this->findById($instanceId)
+            ?? throw new LogicException(
+                'The claimed workflow execution could not be reconstituted.'
+            );
+    }
+
+    public function claimToken(
+        ExecutionState $state,
+        PublicId $tokenId,
+        PublicId $claimId,
+        DateTimeImmutable $now,
+        int $leaseDurationSeconds,
+        int $maxAttempts,
+    ): ExecutionState {
+        $instanceId = $state->instance()->id();
+
+        if ($state->revision() === PHP_INT_MAX) {
+            throw new LogicException(
+                'The workflow execution revision cannot be incremented further.'
+            );
+        }
+
+        if ($leaseDurationSeconds < 1 || $maxAttempts < 1) {
+            throw new LogicException(
+                'Execution lease configuration must contain positive values.'
+            );
+        }
+
+        DB::transaction(function () use (
+            $state,
+            $instanceId,
+            $tokenId,
+            $claimId,
+            $now,
+            $leaseDurationSeconds,
+            $maxAttempts,
+        ): void {
+            $instance = WorkflowInstanceModel::query()
+                ->where('public_id', $instanceId->toString())
+                ->lockForUpdate()
+                ->first();
+
+            if ($instance === null) {
+                throw new LogicException(
+                    'The workflow execution does not exist.'
+                );
+            }
+
+            if ((int) $instance->execution_revision !== $state->revision()) {
+                throw ExecutionConcurrencyException::forInstance(
+                    $instanceId->toString()
+                );
+            }
+
+            $tokenModel = ExecutionTokenModel::query()
+                ->where('public_id', $tokenId->toString())
+                ->where('workflow_instance_id', $instance->getKey())
+                ->lockForUpdate()
+                ->first();
+
+            if ($tokenModel === null) {
+                throw new LogicException(
+                    'The requested execution token does not exist.'
+                );
+            }
+
+            if ($tokenModel->status !== ExecutionTokenStatus::Ready->value) {
+                throw ExecutionConcurrencyException::forInstance(
+                    $instanceId->toString()
+                );
+            }
+
+            $attemptCount = (int) $tokenModel->attempt_count;
+
+            if ($attemptCount >= $maxAttempts) {
+                throw ExecutionAttemptsExceededException::forToken(
+                    $tokenId->toString(),
+                    $maxAttempts,
+                );
+            }
+
+            $currentState = $this->findById($instanceId);
+
+            if (
+                $currentState === null
+                || $currentState->revision() !== $state->revision()
+            ) {
+                throw ExecutionConcurrencyException::forInstance(
+                    $instanceId->toString()
+                );
+            }
+
+            $token = null;
+
+            foreach ($currentState->executionTokens() as $candidate) {
+                if ($candidate->id()->equals($tokenId)) {
+                    $token = $candidate;
+
+                    break;
+                }
+            }
+
+            if (
+                $token === null
+                || $token->status() !== ExecutionTokenStatus::Ready
+                || $token->attemptCount() !== $attemptCount
+            ) {
+                throw ExecutionConcurrencyException::forInstance(
+                    $instanceId->toString()
+                );
+            }
+
+            $token->claim(
+                claimId: $claimId,
+                now: $now,
+                leaseDurationSeconds: $leaseDurationSeconds,
+            );
+
+            $version = WorkflowVersionModel::query()
+                ->find($instance->workflow_version_id);
+
+            if ($version === null) {
+                throw new LogicException(
+                    'The workflow instance references a missing workflow version.'
+                );
+            }
+
+            $nodeIds = $this->nodeIdMap((int) $version->getKey());
+
+            foreach ($state->nodeExecutions() as $nodeExecution) {
+                $this->persistNodeExecution(
+                    $nodeExecution,
+                    $instance,
+                    (int) $version->getKey(),
+                    $nodeIds,
+                );
+            }
+
+            $this->persistExecutionToken(
+                $token,
+                $instance,
+                (int) $version->getKey(),
+                $nodeIds,
+            );
+
+            $instance->update([
+                'execution_revision' => $state->revision() + 1,
+            ]);
+        });
+
+        return $this->findById($instanceId)
+            ?? throw new LogicException(
+                'The claimed workflow execution could not be reconstituted.'
+            );
+    }
+
+    public function heartbeatToken(
+        PublicId $instanceId,
+        PublicId $tokenId,
+        PublicId $claimId,
+        DateTimeImmutable $now,
+        int $leaseDurationSeconds,
+    ): ExecutionState {
+        DB::transaction(function () use (
+            $instanceId,
+            $tokenId,
+            $claimId,
+            $now,
+            $leaseDurationSeconds,
+        ): void {
+            $instance = WorkflowInstanceModel::query()
+                ->where('public_id', $instanceId->toString())
+                ->lockForUpdate()
+                ->first();
+
+            if ($instance === null) {
+                throw new LogicException(
+                    'The workflow execution does not exist.'
+                );
+            }
+
+            $tokenModel = ExecutionTokenModel::query()
+                ->where('public_id', $tokenId->toString())
+                ->where('workflow_instance_id', $instance->getKey())
+                ->lockForUpdate()
+                ->first();
+
+            if ($tokenModel === null) {
+                throw new LogicException(
+                    'The requested execution token does not exist.'
+                );
+            }
+
+            $state = $this->findById($instanceId);
+
+            if ($state === null) {
+                throw new LogicException(
+                    'The workflow execution could not be reconstituted.'
+                );
+            }
+
+            $token = null;
+
+            foreach ($state->executionTokens() as $candidate) {
+                if ($candidate->id()->equals($tokenId)) {
+                    $token = $candidate;
+
+                    break;
+                }
+            }
+
+            if (
+                $token === null
+                || $token->lease() === null
+                || ! $token->lease()->claimId()->equals($claimId)
+                || $token->lease()->isExpired($now)
+            ) {
+                throw ExecutionTokenOwnershipException::forToken(
+                    $tokenId->toString()
+                );
+            }
+
+            $token->heartbeat(
+                claimId: $claimId,
+                now: $now,
+                leaseDurationSeconds: $leaseDurationSeconds,
+            );
+
+            $version = WorkflowVersionModel::query()
+                ->find($instance->workflow_version_id);
+
+            if ($version === null) {
+                throw new LogicException(
+                    'The workflow instance references a missing workflow version.'
+                );
+            }
+
+            $this->persistExecutionToken(
+                $token,
+                $instance,
+                (int) $version->getKey(),
+                $this->nodeIdMap((int) $version->getKey()),
+            );
+        });
+
+        return $this->findById($instanceId)
+            ?? throw new LogicException(
+                'The heartbeat execution state could not be reconstituted.'
+            );
+    }
+
+    public function recoverToken(
+        ExecutionState $state,
+        PublicId $tokenId,
+        PublicId $newClaimId,
+        DateTimeImmutable $now,
+        int $leaseDurationSeconds,
+        int $maxAttempts,
+    ): ExecutionState {
+        $instanceId = $state->instance()->id();
+
+        if ($state->revision() === PHP_INT_MAX) {
+            throw new LogicException(
+                'The workflow execution revision cannot be incremented further.'
+            );
+        }
+
+        if ($leaseDurationSeconds < 1 || $maxAttempts < 1) {
+            throw new LogicException(
+                'Execution lease configuration must contain positive values.'
+            );
+        }
+
+        $attemptsExceeded = DB::transaction(function () use (
+            $state,
+            $instanceId,
+            $tokenId,
+            $newClaimId,
+            $now,
+            $leaseDurationSeconds,
+            $maxAttempts,
+        ): bool {
+            // 1. Lock workflow instance first.
+            $instance = WorkflowInstanceModel::query()
+                ->where('public_id', $instanceId->toString())
+                ->lockForUpdate()
+                ->first();
+
+            if ($instance === null) {
+                throw new LogicException(
+                    'The workflow execution does not exist.'
+                );
+            }
+
+            if ((int) $instance->execution_revision !== $state->revision()) {
+                throw ExecutionConcurrencyException::forInstance(
+                    $instanceId->toString()
+                );
+            }
+
+            // 2. Lock execution token second.
+            $tokenModel = ExecutionTokenModel::query()
+                ->where('public_id', $tokenId->toString())
+                ->where('workflow_instance_id', $instance->getKey())
+                ->lockForUpdate()
+                ->first();
+
+            if ($tokenModel === null) {
+                throw new LogicException(
+                    'The requested execution token does not exist.'
+                );
+            }
+
+            $attemptCount = (int) $tokenModel->attempt_count;
+
+            // 3. Reconstitute the current execution state.
+            $currentState = $this->findById($instanceId);
+
+            if (
+                $currentState === null
+                || $currentState->revision() !== $state->revision()
+            ) {
+                throw ExecutionConcurrencyException::forInstance(
+                    $instanceId->toString()
+                );
+            }
+
+            // 4. Find the requested execution token.
+            $token = null;
+
+            foreach ($currentState->executionTokens() as $candidate) {
+                if ($candidate->id()->equals($tokenId)) {
+                    $token = $candidate;
+
+                    break;
+                }
+            }
+
+            if (
+                $token === null
+                || $token->status() !== ExecutionTokenStatus::Running
+                || $token->attemptCount() !== $attemptCount
+                || $token->lease() === null
+            ) {
+                throw ExecutionConcurrencyException::forInstance(
+                    $instanceId->toString()
+                );
+            }
+
+            $lease = $token->lease();
+
+            // 5. Handle exhausted attempts.
+            if ($attemptCount >= $maxAttempts) {
+                if (! $lease->isExpired($now)) {
+                    throw new \DomainException(
+                        'An execution token cannot be recovered before its lease expires.'
+                    );
+                }
+
+                $nodeExecution = null;
+
+                foreach (
+                    array_reverse($currentState->nodeExecutions()) as $candidate
+                ) {
+                    if (
+                        $candidate->workflowNodeId()->equals(
+                            $token->currentWorkflowNodeId()
+                        )
+                        && $candidate->status() === NodeExecutionStatus::Running
+                    ) {
+                        $nodeExecution = $candidate;
+
+                        break;
+                    }
+                }
+
+                if ($nodeExecution === null) {
+                    throw new LogicException(
+                        'The exhausted execution token has no active node execution.'
+                    );
+                }
+
+                // Transition all three domain objects to Failed.
+                $nodeExecution->fail();
+                $token->fail();
+                $currentState->instance()->fail();
+
+                $version = WorkflowVersionModel::query()
+                    ->find($instance->workflow_version_id);
+
+                if ($version === null) {
+                    throw new LogicException(
+                        'The workflow instance references a missing workflow version.'
+                    );
+                }
+
+                $nodeIds = $this->nodeIdMap((int) $version->getKey());
+
+                // Persist the failed node execution.
+                $this->persistNodeExecution(
+                    $nodeExecution,
+                    $instance,
+                    (int) $version->getKey(),
+                    $nodeIds,
+                );
+
+                // Persist the failed token and clear its lease.
+                $this->persistExecutionToken(
+                    $token,
+                    $instance,
+                    (int) $version->getKey(),
+                    $nodeIds,
+                );
+
+                // Persist workflow failure and revision atomically.
+                $instance->update([
+                    'status' => $currentState->instance()->status()->value,
+                    'context' => $currentState->instance()->executionContext()->data(),
+                    'context_version' => $currentState->instance()->executionContext()->version(),
+                    'execution_revision' => $state->revision() + 1,
+                ]);
+
+                return true;
+            }
+
+            // 6. Recover normally when attempts remain.
+            $token->recover(
+                newClaimId: $newClaimId,
+                now: $now,
+                leaseDurationSeconds: $leaseDurationSeconds,
+            );
+
+            $version = WorkflowVersionModel::query()
+                ->find($instance->workflow_version_id);
+
+            if ($version === null) {
+                throw new LogicException(
+                    'The workflow instance references a missing workflow version.'
+                );
+            }
+
+            $this->persistExecutionToken(
+                $token,
+                $instance,
+                (int) $version->getKey(),
+                $this->nodeIdMap((int) $version->getKey()),
+            );
+
+            $instance->update([
+                'execution_revision' => $state->revision() + 1,
+            ]);
+
+            return false;
+        });
+
+        // 7. Throw only after the transaction has committed.
+        if ($attemptsExceeded) {
+            throw ExecutionAttemptsExceededException::forToken(
+                $tokenId->toString(),
+                $maxAttempts,
+            );
+        }
+
+        return $this->findById($instanceId)
+            ?? throw new LogicException(
+                'The recovered workflow execution could not be reconstituted.'
             );
     }
 
@@ -382,13 +1046,22 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 );
             }
 
+            $lease = $token->lease();
+
             $model->update([
                 'current_workflow_node_id' => $nodeId,
                 'status' => $token->status()->value,
+                'claim_id' => $lease?->claimId()->toString(),
+                'claimed_at' => $lease?->claimedAt(),
+                'heartbeat_at' => $lease?->heartbeatAt(),
+                'lease_expires_at' => $lease?->expiresAt(),
+                'attempt_count' => $token->attemptCount(),
             ]);
 
             return;
         }
+
+        $lease = $token->lease();
 
         ExecutionTokenModel::query()->create([
             'public_id' => $token->id()->toString(),
@@ -396,6 +1069,11 @@ final class EloquentExecutionRepository implements ExecutionRepository
             'workflow_version_id' => $workflowVersionId,
             'current_workflow_node_id' => $nodeId,
             'status' => $token->status()->value,
+            'claim_id' => $lease?->claimId()->toString(),
+            'claimed_at' => $lease?->claimedAt(),
+            'heartbeat_at' => $lease?->heartbeatAt(),
+            'lease_expires_at' => $lease?->expiresAt(),
+            'attempt_count' => $token->attemptCount(),
         ]);
     }
 }
