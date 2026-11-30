@@ -561,3 +561,229 @@ it('rejects a heartbeat from the previous worker after token recovery', function
         ->and($persisted->executionTokens()[0]->lease()->heartbeatAt()->getTimestamp())
         ->toBe($recoveredAt->getTimestamp());
 });
+
+it('allows only one independent worker to claim a token concurrently', function (): void {
+    if ((getenv('WORKFLOW_TEST_DB_CONNECTION') ?: 'sqlite') !== 'pgsql') {
+        $this->markTestSkipped(
+            'Concurrent token claims require PostgreSQL row-level locking.'
+        );
+    }
+
+    $created = $this->repository->create(
+        makeExecutionState(
+            $this->workflowVersionId,
+            $this->startNodeId,
+        )
+    );
+
+    $created->instance()->start();
+    $created->nodeExecutions()[0]->start();
+    $created->executionTokens()[0]->ready();
+
+    $ready = $this->repository->save($created, 0);
+
+    $instanceId = $ready->instance()->id()->toString();
+    $tokenId = $ready->executionTokens()[0]->id()->toString();
+
+    $projectRoot = dirname(__DIR__, 4);
+    $directory = sys_get_temp_dir()
+        .'/laravel-workflow-claim-'
+        .Str::uuid7();
+
+    if (! mkdir($directory, 0700, true)) {
+        throw new RuntimeException('Could not create worker directory.');
+    }
+
+    $gateFile = $directory.'/gate';
+
+    $workers = [];
+    $processes = [];
+
+    try {
+        for ($index = 1; $index <= 2; $index++) {
+            $workers[$index] = [
+                'claim_id' => (string) Str::uuid7(),
+                'ready_file' => $directory."/worker-{$index}.ready",
+                'result_file' => $directory."/worker-{$index}.json",
+            ];
+
+            $environment = getenv();
+
+            $environment['WORKFLOW_CLAIM_WORKER'] = '1';
+            $environment['WORKFLOW_CLAIM_INSTANCE_ID'] = $instanceId;
+            $environment['WORKFLOW_CLAIM_TOKEN_ID'] = $tokenId;
+            $environment['WORKFLOW_CLAIM_ID'] = $workers[$index]['claim_id'];
+            $environment['WORKFLOW_CLAIM_EXPECTED_REVISION'] = '1';
+            $environment['WORKFLOW_CLAIM_READY_FILE'] = $workers[$index]['ready_file'];
+            $environment['WORKFLOW_CLAIM_GATE_FILE'] = $gateFile;
+            $environment['WORKFLOW_CLAIM_RESULT_FILE'] = $workers[$index]['result_file'];
+            $environment['WORKFLOW_CLAIM_NOW'] = '2026-11-30T10:00:00+00:00';
+
+            $command = [
+                PHP_BINARY,
+                $projectRoot.'/vendor/bin/pest',
+                '--configuration='.$projectRoot
+                .'/packages/laravel-workflow/phpunit.xml',
+                '--test-directory=packages/laravel-workflow/tests',
+                '--filter=executes.*concurrent.*token.*claim.*worker',
+            ];
+
+            $pipes = [];
+
+            $process = proc_open(
+                $command,
+                [
+                    0 => ['pipe', 'r'],
+                    1 => ['pipe', 'w'],
+                    2 => ['pipe', 'w'],
+                ],
+                $pipes,
+                $projectRoot,
+                $environment,
+            );
+
+            if (! is_resource($process)) {
+                throw new RuntimeException(
+                    sprintf('Could not start worker %d.', $index)
+                );
+            }
+
+            fclose($pipes[0]);
+
+            $processes[$index] = [
+                'process' => $process,
+                'pipes' => $pipes,
+            ];
+        }
+
+        // Do not release either worker until both have loaded revision 1.
+        $deadline = microtime(true) + 30;
+
+        while (
+            ! is_file($workers[1]['ready_file'])
+            || ! is_file($workers[2]['ready_file'])
+        ) {
+            if (microtime(true) >= $deadline) {
+                $diagnostics = [];
+
+                foreach ($processes as $index => $worker) {
+                    stream_set_blocking($worker['pipes'][1], false);
+                    stream_set_blocking($worker['pipes'][2], false);
+
+                    $stdout = stream_get_contents($worker['pipes'][1]);
+                    $stderr = stream_get_contents($worker['pipes'][2]);
+
+                    $status = proc_get_status($worker['process']);
+
+                    $diagnostics[] = sprintf(
+                        "Worker %d:\nRunning: %s\nExit code: %s\nSTDOUT:\n%s\nSTDERR:\n%s",
+                        $index,
+                        $status['running'] ? 'yes' : 'no',
+                        (string) $status['exitcode'],
+                        $stdout,
+                        $stderr,
+                    );
+                }
+
+                throw new RuntimeException(
+                    "Timed out waiting for both workers to load their snapshots.\n\n"
+                    .implode("\n\n", $diagnostics)
+                );
+            }
+
+            usleep(10_000);
+        }
+
+        // Release both independent processes.
+        if (! touch($gateFile)) {
+            throw new RuntimeException('Could not release the worker barrier.');
+        }
+
+        $results = [];
+
+        foreach ($processes as $index => $worker) {
+            $stdout = stream_get_contents($worker['pipes'][1]);
+            $stderr = stream_get_contents($worker['pipes'][2]);
+
+            fclose($worker['pipes'][1]);
+            fclose($worker['pipes'][2]);
+
+            $exitCode = proc_close($worker['process']);
+
+            $processes[$index]['process'] = null;
+            $processes[$index]['pipes'] = [];
+
+            if ($exitCode !== 0) {
+                throw new RuntimeException(
+                    sprintf(
+                        "Worker %d failed with exit code %d.\nSTDOUT:\n%s\nSTDERR:\n%s",
+                        $index,
+                        $exitCode,
+                        $stdout,
+                        $stderr,
+                    )
+                );
+            }
+
+            $resultFile = $workers[$index]['result_file'];
+
+            if (! is_file($resultFile)) {
+                throw new RuntimeException(
+                    sprintf('Worker %d did not produce a result.', $index)
+                );
+            }
+
+            $results[] = json_decode(
+                file_get_contents($resultFile),
+                true,
+                flags: JSON_THROW_ON_ERROR,
+            );
+        }
+
+        $claimed = array_values(array_filter(
+            $results,
+            static fn (array $result): bool => $result['status'] === 'claimed',
+        ));
+
+        $conflicts = array_values(array_filter(
+            $results,
+            static fn (array $result): bool => $result['status'] === 'conflict',
+        ));
+
+        expect($claimed)->toHaveCount(1)
+            ->and($conflicts)->toHaveCount(1);
+
+        $persisted = $this->repository->findById(
+            $ready->instance()->id()
+        );
+
+        expect($persisted)->not->toBeNull()
+            ->and($persisted->revision())->toBe(2)
+            ->and($persisted->executionTokens()[0]->status())
+            ->toBe(ExecutionTokenStatus::Running)
+            ->and($persisted->executionTokens()[0]->attemptCount())
+            ->toBe(1)
+            ->and($persisted->executionTokens()[0]->lease()->claimId()->toString())
+            ->toBe($claimed[0]['claim_id']);
+    } finally {
+        foreach ($processes as $worker) {
+            if (is_resource($worker['process'])) {
+                proc_terminate($worker['process']);
+
+                foreach ($worker['pipes'] as $pipe) {
+                    if (is_resource($pipe)) {
+                        fclose($pipe);
+                    }
+                }
+
+                proc_close($worker['process']);
+            }
+        }
+
+        foreach (glob($directory.'/*') ?: [] as $file) {
+            unlink($file);
+        }
+
+        rmdir($directory);
+    }
+});
