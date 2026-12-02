@@ -64,12 +64,134 @@ it('allows a waiting instance to fail', function (): void {
     expect($instance->status())->toBe(WorkflowInstanceStatus::Failed);
 });
 
-it('allows a pending instance to be cancelled', function (): void {
+it('cancels a pending instance with immutable metadata', function (): void {
+    $instance = createWorkflowInstance();
+    $timestamp = new DateTimeImmutable('2026-11-30 15:30:00+05:30');
+
+    $instance->cancel(
+        cancelledAt: $timestamp,
+        cancelledBy: ' user:123 ',
+        reason: ' Application withdrawn by the institution. ',
+    );
+
+    expect($instance->status())->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($instance->cancelledAt()?->getTimezone()->getName())->toBe('UTC')
+        ->and($instance->cancelledAt()?->format('Y-m-d H:i:s'))->toBe('2026-11-30 10:00:00')
+        ->and($instance->cancelledBy())->toBe('user:123')
+        ->and($instance->cancellationReason())
+        ->toBe('Application withdrawn by the institution.');
+});
+
+it('allows running and waiting instances to be cancelled', function (): void {
+    $running = createWorkflowInstance();
+    $running->start();
+
+    $running->cancel(
+        new DateTimeImmutable('2026-11-30 10:00:00 UTC'),
+        'system:timeout',
+        'Execution timed out.',
+    );
+
+    $waiting = createWorkflowInstance();
+    $waiting->start();
+    $waiting->wait();
+
+    $waiting->cancel(
+        new DateTimeImmutable('2026-11-30 10:00:00 UTC'),
+        'user:123',
+        'Request withdrawn.',
+    );
+
+    expect($running->status())->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($waiting->status())->toBe(WorkflowInstanceStatus::Cancelled);
+});
+
+it('rejects blank cancellation actors and reasons without mutating the instance', function (): void {
+    $instance = createWorkflowInstance();
+    $timestamp = new DateTimeImmutable('2026-11-30 10:00:00 UTC');
+
+    expect(fn () => $instance->cancel($timestamp, '   ', 'A valid reason.'))
+        ->toThrow(DomainException::class);
+
+    expect(fn () => $instance->cancel($timestamp, 'user:123', '   '))
+        ->toThrow(DomainException::class);
+
+    expect($instance->status())->toBe(WorkflowInstanceStatus::Pending)
+        ->and($instance->cancelledAt())->toBeNull()
+        ->and($instance->cancelledBy())->toBeNull()
+        ->and($instance->cancellationReason())->toBeNull();
+});
+
+it('rejects cancellation reasons longer than 1000 characters', function (): void {
     $instance = createWorkflowInstance();
 
-    $instance->cancel();
+    expect(fn () => $instance->cancel(
+        new DateTimeImmutable('2026-11-30 10:00:00 UTC'),
+        'user:123',
+        str_repeat('x', 1001),
+    ))->toThrow(DomainException::class);
 
-    expect($instance->status())->toBe(WorkflowInstanceStatus::Cancelled);
+    expect($instance->status())->toBe(WorkflowInstanceStatus::Pending);
+});
+
+it('rejects cancellation of completed and failed instances', function (): void {
+    $completed = createWorkflowInstance();
+    $completed->start();
+    $completed->complete();
+
+    $failed = createWorkflowInstance();
+    $failed->start();
+    $failed->fail();
+
+    $timestamp = new DateTimeImmutable('2026-11-30 10:00:00 UTC');
+
+    expect(fn () => $completed->cancel($timestamp, 'user:123', 'Reason.'))
+        ->toThrow(DomainException::class);
+
+    expect(fn () => $failed->cancel($timestamp, 'user:123', 'Reason.'))
+        ->toThrow(DomainException::class);
+});
+
+it('reconstitutes cancellation metadata and supports legacy cancelled instances', function (): void {
+    $id = PublicId::fromString((string) Uuid::v7());
+    $versionId = PublicId::fromString((string) Uuid::v7());
+    $timestamp = new DateTimeImmutable('2026-11-30 10:00:00+05:30');
+
+    $instance = WorkflowInstance::reconstitute(
+        id: $id,
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: 'APP-1001',
+        status: WorkflowInstanceStatus::Cancelled,
+        cancelledAt: $timestamp,
+        cancelledBy: 'user:123',
+        cancellationReason: 'Application withdrawn.',
+    );
+
+    $legacyInstance = WorkflowInstance::reconstitute(
+        id: PublicId::fromString((string) Uuid::v7()),
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: 'APP-1002',
+        status: WorkflowInstanceStatus::Cancelled,
+    );
+
+    expect($instance->cancelledAt()?->getTimezone()->getName())->toBe('UTC')
+        ->and($instance->cancelledBy())->toBe('user:123')
+        ->and($instance->cancellationReason())->toBe('Application withdrawn.')
+        ->and($legacyInstance->status())->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($legacyInstance->cancelledAt())->toBeNull();
+});
+
+it('rejects incomplete cancellation metadata during reconstitution', function (): void {
+    expect(fn () => WorkflowInstance::reconstitute(
+        id: PublicId::fromString((string) Uuid::v7()),
+        workflowVersionId: PublicId::fromString((string) Uuid::v7()),
+        subjectType: 'application',
+        subjectId: 'APP-1001',
+        status: WorkflowInstanceStatus::Cancelled,
+        cancelledBy: 'user:123',
+    ))->toThrow(DomainException::class);
 });
 
 it('rejects invalid lifecycle transitions', function (): void {
@@ -162,4 +284,31 @@ it('reconstitutes an instance with its execution context', function (): void {
         ->and($instance->executionContext()->version())->toBe(3)
         ->and($instance->executionContext()->get('status'))
         ->toBe('under_review');
+});
+
+it('enforces the 255-character cancellation actor limit', function (): void {
+    $timestamp = new DateTimeImmutable('2026-11-30 10:00:00 UTC');
+
+    $validInstance = createWorkflowInstance();
+
+    $validInstance->cancel(
+        $timestamp,
+        str_repeat('a', 255),
+        'Valid cancellation reason.',
+    );
+
+    expect($validInstance->cancelledBy())->toBe(str_repeat('a', 255));
+
+    $invalidInstance = createWorkflowInstance();
+
+    expect(fn () => $invalidInstance->cancel(
+        $timestamp,
+        str_repeat('a', 256),
+        'Valid cancellation reason.',
+    ))->toThrow(DomainException::class);
+
+    expect($invalidInstance->status())
+        ->toBe(WorkflowInstanceStatus::Pending)
+        ->and($invalidInstance->cancelledBy())
+        ->toBeNull();
 });

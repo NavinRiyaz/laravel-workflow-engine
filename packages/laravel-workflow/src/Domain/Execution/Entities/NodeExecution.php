@@ -138,6 +138,17 @@ final class NodeExecution
         $this->status = NodeExecutionStatus::Failed;
     }
 
+    public function cancel(): void
+    {
+        $this->ensureStatus(
+            NodeExecutionStatus::Pending,
+            NodeExecutionStatus::Running,
+            NodeExecutionStatus::Waiting,
+        );
+
+        $this->status = NodeExecutionStatus::Cancelled;
+    }
+
     private function ensureStatus(
         NodeExecutionStatus ...$allowedStatuses,
     ): void {

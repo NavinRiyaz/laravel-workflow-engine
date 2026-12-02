@@ -89,15 +89,36 @@ it('fails a running token', function (): void {
     expect($token->status())->toBe(ExecutionTokenStatus::Failed);
 });
 
-it('cancels a waiting token', function (): void {
-    $token = createExecutionToken();
+it('cancels tokens in every nonterminal state', function (): void {
+    $createdToken = createExecutionToken();
 
-    $token->ready();
-    $token->start();
-    $token->wait();
-    $token->cancel();
+    $readyToken = createExecutionToken();
+    $readyToken->ready();
 
-    expect($token->status())->toBe(ExecutionTokenStatus::Cancelled);
+    $runningToken = createExecutionToken();
+    $runningToken->ready();
+    $runningToken->claim(
+        PublicId::fromString((string) Uuid::v7()),
+        new DateTimeImmutable('2026-11-26 10:00:00 UTC'),
+        60,
+    );
+
+    $waitingToken = createExecutionToken();
+    $waitingToken->ready();
+    $waitingToken->start();
+    $waitingToken->wait();
+
+    foreach ([
+        $createdToken,
+        $readyToken,
+        $runningToken,
+        $waitingToken,
+    ] as $token) {
+        $token->cancel();
+
+        expect($token->status())->toBe(ExecutionTokenStatus::Cancelled)
+            ->and($token->lease())->toBeNull();
+    }
 });
 
 it('reconstitutes an existing token', function (): void {

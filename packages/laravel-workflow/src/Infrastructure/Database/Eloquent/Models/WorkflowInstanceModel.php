@@ -18,6 +18,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property-read int $context_version
  * @property-read int $execution_revision
  * @property-read WorkflowVersionModel|null $workflowVersion
+ * @property-read \DateTimeImmutable|null $cancelled_at
+ * @property-read string|null $cancelled_by
+ * @property-read string|null $cancellation_reason
  */
 class WorkflowInstanceModel extends WorkflowModel
 {
@@ -29,6 +32,7 @@ class WorkflowInstanceModel extends WorkflowModel
             'context' => 'array',
             'context_version' => 'integer',
             'execution_revision' => 'integer',
+            'cancelled_at' => 'immutable_datetime',
         ];
     }
 

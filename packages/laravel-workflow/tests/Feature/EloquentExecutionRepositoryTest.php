@@ -8,6 +8,7 @@ use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionState;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionAttemptsExceededException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionTokenOwnershipException;
+use NavinPrakash\LaravelWorkflow\Application\Services\WorkflowExecutionService;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
@@ -778,6 +779,494 @@ it('allows only one independent worker to claim a token concurrently', function 
 
                 proc_close($worker['process']);
             }
+        }
+
+        foreach (glob($directory.'/*') ?: [] as $file) {
+            unlink($file);
+        }
+
+        rmdir($directory);
+    }
+});
+
+it('persists and restores workflow cancellation metadata', function (): void {
+    $created = $this->repository->create(
+        makeExecutionState(
+            $this->workflowVersionId,
+            $this->startNodeId,
+        )
+    );
+
+    $cancelledAt = new DateTimeImmutable('2026-12-02T10:15:30+05:30');
+
+    $created->instance()->cancel(
+        cancelledAt: $cancelledAt,
+        cancelledBy: ' user:123 ',
+        reason: ' Application withdrawn by the institution. ',
+    );
+
+    $saved = $this->repository->save($created, 0);
+
+    expect($saved->revision())->toBe(1)
+        ->and($saved->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($saved->instance()->cancelledAt())
+        ->not->toBeNull()
+        ->and($saved->instance()->cancelledAt()->getTimestamp())
+        ->toBe($cancelledAt->getTimestamp())
+        ->and($saved->instance()->cancelledAt()->getTimezone()->getName())
+        ->toBe('UTC')
+        ->and($saved->instance()->cancelledBy())
+        ->toBe('user:123')
+        ->and($saved->instance()->cancellationReason())
+        ->toBe('Application withdrawn by the institution.');
+
+    $restored = $this->repository->findById(
+        $saved->instance()->id()
+    );
+
+    expect($restored)->not->toBeNull()
+        ->and($restored->revision())->toBe(1)
+        ->and($restored->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($restored->instance()->cancelledAt()->getTimestamp())
+        ->toBe($cancelledAt->getTimestamp())
+        ->and($restored->instance()->cancelledAt()->getTimezone()->getName())
+        ->toBe('UTC')
+        ->and($restored->instance()->cancelledBy())
+        ->toBe('user:123')
+        ->and($restored->instance()->cancellationReason())
+        ->toBe('Application withdrawn by the institution.');
+});
+
+it('rejects a stale worker result when cancellation commits first', function (): void {
+    if ((getenv('WORKFLOW_TEST_DB_CONNECTION') ?: 'sqlite') !== 'pgsql') {
+        $this->markTestSkipped(
+            'Cancellation concurrency requires PostgreSQL row-level locking.'
+        );
+    }
+
+    $created = $this->repository->create(
+        makeExecutionState(
+            $this->workflowVersionId,
+            $this->startNodeId,
+        )
+    );
+
+    $created->instance()->start();
+    $created->nodeExecutions()[0]->start();
+    $created->executionTokens()[0]->ready();
+
+    $ready = $this->repository->save($created, 0);
+
+    $tokenId = $ready->executionTokens()[0]->id();
+    $claimId = PublicId::fromString((string) Str::uuid7());
+    $claimedAt = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+
+    $claimed = $this->repository->claimToken(
+        state: $ready,
+        tokenId: $tokenId,
+        claimId: $claimId,
+        now: $claimedAt,
+        leaseDurationSeconds: 60,
+        maxAttempts: 3,
+    );
+
+    $instanceId = $claimed->instance()->id()->toString();
+
+    $projectRoot = dirname(__DIR__, 4);
+    $directory = sys_get_temp_dir()
+        .'/laravel-workflow-cancellation-'
+        .Str::uuid7();
+
+    if (! mkdir($directory, 0700, true)) {
+        throw new RuntimeException('Could not create worker directory.');
+    }
+
+    $readyFile = $directory.'/worker.ready';
+    $gateFile = $directory.'/gate';
+    $resultFile = $directory.'/worker.json';
+
+    $process = null;
+    $pipes = [];
+
+    try {
+        $environment = getenv();
+
+        $environment['WORKFLOW_STALE_RESULT_WORKER'] = '1';
+        $environment['WORKFLOW_STALE_INSTANCE_ID'] = $instanceId;
+        $environment['WORKFLOW_STALE_TOKEN_ID'] = $tokenId->toString();
+        $environment['WORKFLOW_STALE_EXPECTED_REVISION'] = (string) $claimed->revision();
+        $environment['WORKFLOW_STALE_READY_FILE'] = $readyFile;
+        $environment['WORKFLOW_STALE_GATE_FILE'] = $gateFile;
+        $environment['WORKFLOW_STALE_RESULT_FILE'] = $resultFile;
+        $environment['WORKFLOW_STALE_NOW'] = $claimedAt
+            ->modify('+30 seconds')
+            ->format(DATE_ATOM);
+
+        $command = [
+            PHP_BINARY,
+            $projectRoot.'/vendor/bin/pest',
+            '--configuration='.$projectRoot
+            .'/packages/laravel-workflow/phpunit.xml',
+            '--test-directory=packages/laravel-workflow/tests',
+            '--filter=executes.*stale.*worker.*result.*after.*cancellation',
+        ];
+
+        $process = proc_open(
+            $command,
+            [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ],
+            $pipes,
+            $projectRoot,
+            $environment,
+        );
+
+        if (! is_resource($process)) {
+            throw new RuntimeException('Could not start the stale worker.');
+        }
+
+        fclose($pipes[0]);
+
+        // Wait until the independent worker has loaded revision 2.
+        $deadline = microtime(true) + 30;
+
+        while (! is_file($readyFile)) {
+            if (microtime(true) >= $deadline) {
+                $status = proc_get_status($process);
+
+                stream_set_blocking($pipes[1], false);
+                stream_set_blocking($pipes[2], false);
+
+                $stdout = stream_get_contents($pipes[1]);
+                $stderr = stream_get_contents($pipes[2]);
+
+                throw new RuntimeException(
+                    "Timed out waiting for the stale worker snapshot.\n"
+                    .'Running: '.($status['running'] ? 'yes' : 'no')."\n"
+                    ."STDOUT:\n{$stdout}\nSTDERR:\n{$stderr}"
+                );
+            }
+
+            usleep(10_000);
+        }
+
+        // Cancellation commits before the stale worker is released.
+        $cancelled = app(WorkflowExecutionService::class)->cancel(
+            instanceId: $claimed->instance()->id(),
+            cancelledBy: 'system:concurrency-test',
+            reason: 'Testing cancellation against a stale worker result.',
+        );
+
+        expect($cancelled->revision())->toBe(3)
+            ->and($cancelled->instance()->status())
+            ->toBe(WorkflowInstanceStatus::Cancelled);
+
+        if (! touch($gateFile)) {
+            throw new RuntimeException('Could not release the stale worker.');
+        }
+
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        $pipes = [];
+
+        $exitCode = proc_close($process);
+        $process = null;
+
+        if ($exitCode !== 0) {
+            throw new RuntimeException(
+                "Stale worker failed with exit code {$exitCode}.\n"
+                ."STDOUT:\n{$stdout}\nSTDERR:\n{$stderr}"
+            );
+        }
+
+        if (! is_file($resultFile)) {
+            throw new RuntimeException('The stale worker did not produce a result.');
+        }
+
+        $result = json_decode(
+            file_get_contents($resultFile),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+
+        expect($result['status'])->toBe('conflict');
+
+        $persisted = $this->repository->findById(
+            $claimed->instance()->id()
+        );
+
+        expect($persisted)->not->toBeNull()
+            ->and($persisted->revision())->toBe(3)
+            ->and($persisted->instance()->status())
+            ->toBe(WorkflowInstanceStatus::Cancelled)
+            ->and($persisted->instance()->cancelledBy())
+            ->toBe('system:concurrency-test')
+            ->and($persisted->executionTokens()[0]->status())
+            ->toBe(ExecutionTokenStatus::Cancelled)
+            ->and($persisted->executionTokens()[0]->lease())
+            ->toBeNull()
+            ->and($persisted->nodeExecutions()[0]->status())
+            ->toBe(NodeExecutionStatus::Cancelled);
+    } finally {
+        if (is_resource($process)) {
+            proc_terminate($process);
+
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    fclose($pipe);
+                }
+            }
+
+            proc_close($process);
+        }
+
+        foreach (glob($directory.'/*') ?: [] as $file) {
+            unlink($file);
+        }
+
+        rmdir($directory);
+    }
+});
+
+it('cancels the latest workflow state when the worker commits first', function (): void {
+    if ((getenv('WORKFLOW_TEST_DB_CONNECTION') ?: 'sqlite') !== 'pgsql') {
+        $this->markTestSkipped(
+            'Cancellation concurrency requires PostgreSQL row-level locking.'
+        );
+    }
+
+    $created = $this->repository->create(
+        makeExecutionState(
+            $this->workflowVersionId,
+            $this->startNodeId,
+        )
+    );
+
+    $created->instance()->start();
+    $created->nodeExecutions()[0]->start();
+    $created->executionTokens()[0]->ready();
+
+    $ready = $this->repository->save($created, 0);
+
+    $tokenId = $ready->executionTokens()[0]->id();
+    $claimId = PublicId::fromString((string) Str::uuid7());
+    $claimedAt = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+
+    $claimed = $this->repository->claimToken(
+        state: $ready,
+        tokenId: $tokenId,
+        claimId: $claimId,
+        now: $claimedAt,
+        leaseDurationSeconds: 60,
+        maxAttempts: 3,
+    );
+
+    $instanceId = $claimed->instance()->id()->toString();
+
+    $projectRoot = dirname(__DIR__, 4);
+    $directory = sys_get_temp_dir()
+        .'/laravel-workflow-worker-first-'
+        .Str::uuid7();
+
+    if (! mkdir($directory, 0700, true)) {
+        throw new RuntimeException('Could not create worker directory.');
+    }
+
+    $readyFile = $directory.'/worker.ready';
+    $gateFile = $directory.'/gate';
+    $resultFile = $directory.'/worker.json';
+
+    $process = null;
+    $pipes = [];
+
+    try {
+        $environment = getenv();
+
+        $environment['WORKFLOW_STALE_RESULT_WORKER'] = '1';
+        $environment['WORKFLOW_STALE_INSTANCE_ID'] = $instanceId;
+        $environment['WORKFLOW_STALE_TOKEN_ID'] = $tokenId->toString();
+        $environment['WORKFLOW_STALE_EXPECTED_REVISION'] = (string) $claimed->revision();
+        $environment['WORKFLOW_STALE_READY_FILE'] = $readyFile;
+        $environment['WORKFLOW_STALE_GATE_FILE'] = $gateFile;
+        $environment['WORKFLOW_STALE_RESULT_FILE'] = $resultFile;
+        $environment['WORKFLOW_STALE_NOW'] = $claimedAt
+            ->modify('+30 seconds')
+            ->format(DATE_ATOM);
+
+        $command = [
+            PHP_BINARY,
+            $projectRoot.'/vendor/bin/pest',
+            '--configuration='.$projectRoot
+            .'/packages/laravel-workflow/phpunit.xml',
+            '--test-directory=packages/laravel-workflow/tests',
+            '--filter=executes.*stale.*worker.*result.*after.*cancellation',
+        ];
+
+        $process = proc_open(
+            $command,
+            [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ],
+            $pipes,
+            $projectRoot,
+            $environment,
+        );
+
+        if (! is_resource($process)) {
+            throw new RuntimeException('Could not start the worker.');
+        }
+
+        fclose($pipes[0]);
+
+        // Wait until the worker has loaded its revision 2 snapshot.
+        $deadline = microtime(true) + 30;
+
+        while (! is_file($readyFile)) {
+            if (microtime(true) >= $deadline) {
+                $status = proc_get_status($process);
+
+                stream_set_blocking($pipes[1], false);
+                stream_set_blocking($pipes[2], false);
+
+                $stdout = stream_get_contents($pipes[1]);
+                $stderr = stream_get_contents($pipes[2]);
+
+                throw new RuntimeException(
+                    "Timed out waiting for the worker snapshot.\n"
+                    .'Running: '.($status['running'] ? 'yes' : 'no')."\n"
+                    ."STDOUT:\n{$stdout}\nSTDERR:\n{$stderr}"
+                );
+            }
+
+            usleep(10_000);
+        }
+
+        // Release the worker before requesting cancellation.
+        if (! touch($gateFile)) {
+            throw new RuntimeException('Could not release the worker.');
+        }
+
+        // Wait until the worker has written its result.
+        $deadline = microtime(true) + 30;
+
+        while (! is_file($resultFile)) {
+            if (microtime(true) >= $deadline) {
+                $status = proc_get_status($process);
+
+                stream_set_blocking($pipes[1], false);
+                stream_set_blocking($pipes[2], false);
+
+                $stdout = stream_get_contents($pipes[1]);
+                $stderr = stream_get_contents($pipes[2]);
+
+                throw new RuntimeException(
+                    "Timed out waiting for the worker result.\n"
+                    .'Running: '.($status['running'] ? 'yes' : 'no')."\n"
+                    ."STDOUT:\n{$stdout}\nSTDERR:\n{$stderr}"
+                );
+            }
+
+            usleep(10_000);
+        }
+
+        // The worker must exit successfully before cancellation begins.
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        $pipes = [];
+
+        $exitCode = proc_close($process);
+        $process = null;
+
+        if ($exitCode !== 0) {
+            throw new RuntimeException(
+                "Worker failed with exit code {$exitCode}.\n"
+                ."STDOUT:\n{$stdout}\nSTDERR:\n{$stderr}"
+            );
+        }
+
+        $result = json_decode(
+            file_get_contents($resultFile),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+
+        expect($result['status'])->toBe('saved');
+
+        // The worker has committed revision 3.
+        $workerCompleted = $this->repository->findById(
+            $claimed->instance()->id()
+        );
+
+        expect($workerCompleted)->not->toBeNull()
+            ->and($workerCompleted->revision())->toBe(3)
+            ->and($workerCompleted->instance()->status())
+            ->toBe(WorkflowInstanceStatus::Running)
+            ->and($workerCompleted->executionTokens()[0]->status())
+            ->toBe(ExecutionTokenStatus::Completed)
+            ->and($workerCompleted->nodeExecutions()[0]->status())
+            ->toBe(NodeExecutionStatus::Completed);
+
+        // Cancellation must load the latest state, not the parent's stale revision 2.
+        $cancelled = app(WorkflowExecutionService::class)->cancel(
+            instanceId: $claimed->instance()->id(),
+            cancelledBy: 'system:concurrency-test',
+            reason: 'Testing cancellation after worker completion.',
+        );
+
+        expect($cancelled->revision())->toBe(4)
+            ->and($cancelled->instance()->status())
+            ->toBe(WorkflowInstanceStatus::Cancelled)
+            ->and($cancelled->instance()->cancelledBy())
+            ->toBe('system:concurrency-test')
+            ->and($cancelled->instance()->cancellationReason())
+            ->toBe('Testing cancellation after worker completion.')
+            ->and($cancelled->executionTokens()[0]->status())
+            ->toBe(ExecutionTokenStatus::Completed)
+            ->and($cancelled->executionTokens()[0]->lease())
+            ->toBeNull()
+            ->and($cancelled->nodeExecutions()[0]->status())
+            ->toBe(NodeExecutionStatus::Completed);
+
+        // Confirm the final state is persisted.
+        $persisted = $this->repository->findById(
+            $claimed->instance()->id()
+        );
+
+        expect($persisted)->not->toBeNull()
+            ->and($persisted->revision())->toBe(4)
+            ->and($persisted->instance()->status())
+            ->toBe(WorkflowInstanceStatus::Cancelled)
+            ->and($persisted->instance()->cancelledBy())
+            ->toBe('system:concurrency-test')
+            ->and($persisted->executionTokens()[0]->status())
+            ->toBe(ExecutionTokenStatus::Completed)
+            ->and($persisted->nodeExecutions()[0]->status())
+            ->toBe(NodeExecutionStatus::Completed);
+    } finally {
+        if (is_resource($process)) {
+            proc_terminate($process);
+
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    fclose($pipe);
+                }
+            }
+
+            proc_close($process);
         }
 
         foreach (glob($directory.'/*') ?: [] as $file) {

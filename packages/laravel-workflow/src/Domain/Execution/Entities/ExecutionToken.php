@@ -253,7 +253,12 @@ final class ExecutionToken
 
     public function cancel(): void
     {
-        $this->ensureStatus(ExecutionTokenStatus::Waiting);
+        $this->ensureStatus(
+            ExecutionTokenStatus::Created,
+            ExecutionTokenStatus::Ready,
+            ExecutionTokenStatus::Running,
+            ExecutionTokenStatus::Waiting,
+        );
 
         $this->status = ExecutionTokenStatus::Cancelled;
         $this->lease = null;

@@ -38,6 +38,6 @@
         "test": "pest --configuration=packages/laravel-workflow/phpunit.xml --test-directory=packages/laravel-workflow/tests",
         "format": "pint packages/laravel-workflow/src packages/laravel-workflow/tests",
         "format:check": "pint --test packages/laravel-workflow/src packages/laravel-workflow/tests",
-        "analyse": "phpstan analyse --configuration=phpstan.neon.dist --no-progress"
+        "analyse": "phpstan analyse --configuration=phpstan.neon.dist --no-progress --memory-limit=1G"
     }
 }

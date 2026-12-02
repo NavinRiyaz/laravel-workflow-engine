@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use DomainException;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowInstanceStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\ValueObjects\ExecutionContext;
@@ -14,6 +16,12 @@ final class WorkflowInstance
     private WorkflowInstanceStatus $status;
 
     private ExecutionContext $executionContext;
+
+    private ?DateTimeImmutable $cancelledAt = null;
+
+    private ?string $cancelledBy = null;
+
+    private ?string $cancellationReason = null;
 
     public function __construct(
         private readonly PublicId $id,
@@ -39,7 +47,28 @@ final class WorkflowInstance
         string $subjectId,
         WorkflowInstanceStatus $status,
         ?ExecutionContext $executionContext = null,
+        ?DateTimeImmutable $cancelledAt = null,
+        ?string $cancelledBy = null,
+        ?string $cancellationReason = null,
     ): self {
+        $metadataProvided = $cancelledAt !== null
+            || $cancelledBy !== null
+            || $cancellationReason !== null;
+
+        if (
+            $metadataProvided
+            && (
+                $status !== WorkflowInstanceStatus::Cancelled
+                || $cancelledAt === null
+                || $cancelledBy === null
+                || $cancellationReason === null
+            )
+        ) {
+            throw new DomainException(
+                'Cancellation metadata must be complete and belong to a cancelled workflow instance.'
+            );
+        }
+
         $instance = new self(
             $id,
             $workflowVersionId,
@@ -49,6 +78,12 @@ final class WorkflowInstance
         );
 
         $instance->status = $status;
+
+        if ($metadataProvided) {
+            $instance->cancelledAt = $cancelledAt->setTimezone(new DateTimeZone('UTC'));
+            $instance->cancelledBy = self::validateCancelledBy($cancelledBy);
+            $instance->cancellationReason = self::validateCancellationReason($cancellationReason);
+        }
 
         return $instance;
     }
@@ -81,6 +116,21 @@ final class WorkflowInstance
     public function executionContext(): ExecutionContext
     {
         return $this->executionContext;
+    }
+
+    public function cancelledAt(): ?DateTimeImmutable
+    {
+        return $this->cancelledAt;
+    }
+
+    public function cancelledBy(): ?string
+    {
+        return $this->cancelledBy;
+    }
+
+    public function cancellationReason(): ?string
+    {
+        return $this->cancellationReason;
     }
 
     /**
@@ -136,15 +186,66 @@ final class WorkflowInstance
         $this->status = WorkflowInstanceStatus::Failed;
     }
 
-    public function cancel(): void
-    {
+    public function cancel(
+        DateTimeImmutable $cancelledAt,
+        string $cancelledBy,
+        string $reason,
+    ): void {
         $this->ensureStatus(
             WorkflowInstanceStatus::Pending,
             WorkflowInstanceStatus::Running,
             WorkflowInstanceStatus::Waiting,
         );
 
+        $validatedActor = self::validateCancelledBy($cancelledBy);
+        $validatedReason = self::validateCancellationReason($reason);
+        $utcTimestamp = $cancelledAt->setTimezone(new DateTimeZone('UTC'));
+
+        $this->cancelledBy = $validatedActor;
+        $this->cancellationReason = $validatedReason;
+        $this->cancelledAt = $utcTimestamp;
         $this->status = WorkflowInstanceStatus::Cancelled;
+    }
+
+    public function assertValidCancellationRequest(
+        string $cancelledBy,
+        string $reason,
+    ): void {
+        self::validateCancelledBy($cancelledBy);
+        self::validateCancellationReason($reason);
+    }
+
+    private static function validateCancelledBy(string $cancelledBy): string
+    {
+        $cancelledBy = trim($cancelledBy);
+
+        if ($cancelledBy === '') {
+            throw new DomainException('A cancellation actor is required.');
+        }
+
+        $length = preg_match_all('/./us', $cancelledBy);
+
+        if ($length === false || $length > 255) {
+            throw new DomainException(
+                'A cancellation actor must not exceed 255 characters.'
+            );
+        }
+
+        return $cancelledBy;
+    }
+
+    private static function validateCancellationReason(string $reason): string
+    {
+        $reason = trim($reason);
+        $length = preg_match_all('/./us', $reason);
+
+        if ($reason === '' || $length === false || $length > 1000) {
+            throw new DomainException(
+                'A cancellation reason is required and must not exceed 1,000 characters.'
+            );
+        }
+
+        return $reason;
     }
 
     private function ensureStatus(

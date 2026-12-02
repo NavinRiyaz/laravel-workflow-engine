@@ -39,5 +39,6 @@ it('defines the node execution lifecycle statuses', function (): void {
             'waiting',
             'completed',
             'failed',
+            'cancelled',
         ]);
 });

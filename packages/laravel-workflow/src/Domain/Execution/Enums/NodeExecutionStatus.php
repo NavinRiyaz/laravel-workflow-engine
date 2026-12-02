@@ -11,4 +11,5 @@ enum NodeExecutionStatus: string
     case Waiting = 'waiting';
     case Completed = 'completed';
     case Failed = 'failed';
+    case Cancelled = 'cancelled';
 }

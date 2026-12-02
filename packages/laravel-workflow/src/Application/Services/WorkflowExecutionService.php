@@ -13,6 +13,7 @@ use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionInput;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionResult;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionState;
 use NavinPrakash\LaravelWorkflow\Application\Enums\ExecutionResultStatus;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyException;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
@@ -119,6 +120,82 @@ final readonly class WorkflowExecutionService
                 'laravel-workflow.execution.lease_duration_seconds',
                 60,
             ),
+        );
+    }
+
+    public function cancel(
+        PublicId $instanceId,
+        string $cancelledBy,
+        string $reason,
+    ): ExecutionState {
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            // Always load fresh state for every cancellation attempt.
+            $state = $this->findExecution($instanceId);
+            $instance = $state->instance();
+
+            $instance->assertValidCancellationRequest(
+                cancelledBy: $cancelledBy,
+                reason: $reason,
+            );
+
+            // Cancellation is idempotent.
+            if ($instance->status() === WorkflowInstanceStatus::Cancelled) {
+                return $state;
+            }
+
+            // The domain aggregate validates the current status,
+            // actor identifier, and cancellation reason.
+            $instance->cancel(
+                cancelledAt: $this->clock->now(),
+                cancelledBy: $cancelledBy,
+                reason: $reason,
+            );
+
+            // Cancel every nonterminal node execution.
+            foreach ($state->nodeExecutions() as $nodeExecution) {
+                if (in_array(
+                    $nodeExecution->status(),
+                    [
+                        NodeExecutionStatus::Pending,
+                        NodeExecutionStatus::Running,
+                        NodeExecutionStatus::Waiting,
+                    ],
+                    true,
+                )) {
+                    $nodeExecution->cancel();
+                }
+            }
+
+            // Cancel every nonterminal execution token.
+            foreach ($state->executionTokens() as $token) {
+                if (in_array(
+                    $token->status(),
+                    [
+                        ExecutionTokenStatus::Created,
+                        ExecutionTokenStatus::Ready,
+                        ExecutionTokenStatus::Running,
+                        ExecutionTokenStatus::Waiting,
+                    ],
+                    true,
+                )) {
+                    $token->cancel();
+                }
+            }
+
+            try {
+                return $this->executionRepository->save(
+                    state: $state,
+                    expectedRevision: $state->revision(),
+                );
+            } catch (ExecutionConcurrencyException $exception) {
+                if ($attempt === 3) {
+                    throw $exception;
+                }
+            }
+        }
+
+        throw new LogicException(
+            'Workflow cancellation could not be completed.',
         );
     }
 

@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\NodeHandler;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionInput;
@@ -772,4 +774,943 @@ it('recovers an expired worker claim and rejects the stale worker result', funct
         ->not->toBeNull()
         ->and($taskExecution->output())
         ->toBe(['attempt' => 2]);
+});
+
+it('cancels a pending workflow and persists its cancellation metadata', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    $clock = new class implements Clock
+    {
+        public function now(): DateTimeImmutable
+        {
+            return new DateTimeImmutable(
+                '2026-12-02T10:15:30+05:30',
+            );
+        }
+    };
+
+    app()->instance(Clock::class, $clock);
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: '5001',
+    );
+
+    expect($initialState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Pending)
+        ->and($initialState->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Created)
+        ->and($initialState->nodeExecutions()[0]->status())
+        ->toBe(NodeExecutionStatus::Pending);
+
+    $cancelledState = $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: 'user:123',
+        reason: 'Application withdrawn by the institution.',
+    );
+
+    expect($cancelledState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($cancelledState->instance()->cancelledBy())
+        ->toBe('user:123')
+        ->and($cancelledState->instance()->cancellationReason())
+        ->toBe('Application withdrawn by the institution.')
+        ->and($cancelledState->instance()->cancelledAt()->getTimestamp())
+        ->toBe($clock->now()->getTimestamp())
+        ->and($cancelledState->instance()->cancelledAt()->getTimezone()->getName())
+        ->toBe('UTC')
+        ->and($cancelledState->revision())
+        ->toBe(1)
+        ->and($cancelledState->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Cancelled)
+        ->and($cancelledState->nodeExecutions()[0]->status())
+        ->toBe(NodeExecutionStatus::Cancelled);
+
+    $persistedInstance = WorkflowInstanceModel::query()
+        ->where('public_id', $initialState->instance()->id()->toString())
+        ->firstOrFail();
+
+    expect($persistedInstance->status)
+        ->toBe(WorkflowInstanceStatus::Cancelled->value)
+        ->and($persistedInstance->cancelled_by)
+        ->toBe('user:123')
+        ->and($persistedInstance->cancellation_reason)
+        ->toBe('Application withdrawn by the institution.');
+
+    expect(NodeExecutionModel::query()
+        ->where('workflow_instance_id', $persistedInstance->getKey())
+        ->where('status', NodeExecutionStatus::Cancelled->value)
+        ->count())->toBe(1);
+
+    expect(ExecutionTokenModel::query()
+        ->where('workflow_instance_id', $persistedInstance->getKey())
+        ->where('status', ExecutionTokenStatus::Cancelled->value)
+        ->count())->toBe(1);
+});
+
+it('cancels a running workflow and revokes the active worker lease', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $taskId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($taskId, new NodeType('custom.cancellable'), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $taskId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $taskId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    $handler = new class implements NodeHandler
+    {
+        public mixed $cancelledState = null;
+
+        public mixed $heartbeatException = null;
+
+        public function handle(ExecutionInput $input): ExecutionResult
+        {
+            $this->cancelledState = app(WorkflowExecutionService::class)->cancel(
+                instanceId: $input->workflowInstanceId(),
+                cancelledBy: 'user:456',
+                reason: 'Application withdrawn during processing.',
+            );
+
+            try {
+                app(WorkflowExecutionService::class)->heartbeat(
+                    instanceId: $input->workflowInstanceId(),
+                    tokenId: $input->tokenId(),
+                    claimId: $input->claimId(),
+                );
+            } catch (Throwable $exception) {
+                $this->heartbeatException = $exception;
+            }
+
+            return ExecutionResult::completed([
+                'processed' => true,
+            ]);
+        }
+    };
+
+    app(NodeHandlerRegistry::class)->register(
+        new NodeType('custom.cancellable'),
+        $handler,
+    );
+
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: '5002',
+    );
+
+    // The worker must not be able to commit its result after cancellation.
+    $workerException = null;
+
+    try {
+        $service->run($initialState->instance()->id());
+    } catch (Throwable $exception) {
+        $workerException = $exception;
+    }
+
+    expect($workerException)->toBeInstanceOf(Throwable::class);
+
+    expect($handler->heartbeatException)
+        ->toBeInstanceOf(ExecutionTokenOwnershipException::class);
+
+    $cancelledState = $handler->cancelledState;
+
+    expect($cancelledState)->not->toBeNull()
+        ->and($cancelledState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($cancelledState->instance()->cancelledBy())
+        ->toBe('user:456')
+        ->and($cancelledState->instance()->cancellationReason())
+        ->toBe('Application withdrawn during processing.')
+        ->and($cancelledState->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Cancelled)
+        ->and($cancelledState->executionTokens()[0]->lease())
+        ->toBeNull()
+        ->and($cancelledState->nodeExecutions()[1]->status())
+        ->toBe(NodeExecutionStatus::Cancelled);
+
+    $persistedInstance = WorkflowInstanceModel::query()
+        ->where('public_id', $initialState->instance()->id()->toString())
+        ->firstOrFail();
+
+    expect($persistedInstance->status)
+        ->toBe(WorkflowInstanceStatus::Cancelled->value);
+
+    expect(ExecutionTokenModel::query()
+        ->where('workflow_instance_id', $persistedInstance->getKey())
+        ->where('status', ExecutionTokenStatus::Cancelled->value)
+        ->count())->toBe(1);
+
+    expect(NodeExecutionModel::query()
+        ->where('workflow_instance_id', $persistedInstance->getKey())
+        ->where('status', NodeExecutionStatus::Cancelled->value)
+        ->count())->toBe(1);
+});
+
+it('cancels a waiting workflow while preserving completed node history', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $taskId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($taskId, new NodeType('custom.waiting'), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $taskId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $taskId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    $handler = new class implements NodeHandler
+    {
+        public function handle(ExecutionInput $input): ExecutionResult
+        {
+            return ExecutionResult::waiting([
+                'approval_status' => 'pending',
+            ]);
+        }
+    };
+
+    app(NodeHandlerRegistry::class)->register(
+        new NodeType('custom.waiting'),
+        $handler,
+    );
+
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: '5003',
+    );
+
+    $waitingState = $service->run($initialState->instance()->id());
+
+    expect($waitingState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Waiting)
+        ->and($waitingState->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Waiting)
+        ->and($waitingState->nodeExecutions()[0]->status())
+        ->toBe(NodeExecutionStatus::Completed)
+        ->and($waitingState->nodeExecutions()[1]->status())
+        ->toBe(NodeExecutionStatus::Waiting);
+
+    $cancelledState = $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: 'admin:42',
+        reason: 'Approval process withdrawn.',
+    );
+
+    expect($cancelledState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($cancelledState->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Cancelled)
+        ->and($cancelledState->executionTokens()[0]->lease())
+        ->toBeNull()
+        ->and($cancelledState->nodeExecutions()[0]->status())
+        ->toBe(NodeExecutionStatus::Completed)
+        ->and($cancelledState->nodeExecutions()[1]->status())
+        ->toBe(NodeExecutionStatus::Cancelled);
+
+    $persistedInstance = WorkflowInstanceModel::query()
+        ->where('public_id', $initialState->instance()->id()->toString())
+        ->firstOrFail();
+
+    expect($persistedInstance->status)
+        ->toBe(WorkflowInstanceStatus::Cancelled->value);
+
+    expect(NodeExecutionModel::query()
+        ->where('workflow_instance_id', $persistedInstance->getKey())
+        ->where('status', NodeExecutionStatus::Completed->value)
+        ->count())->toBe(1)
+        ->and(NodeExecutionModel::query()
+            ->where('workflow_instance_id', $persistedInstance->getKey())
+            ->where('status', NodeExecutionStatus::Cancelled->value)
+            ->count())->toBe(1);
+});
+
+it('makes repeated workflow cancellation idempotent', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: '5004',
+    );
+
+    $firstCancellation = $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: 'user:123',
+        reason: 'Original cancellation reason.',
+    );
+
+    $originalTimestamp = $firstCancellation->instance()->cancelledAt();
+
+    $secondCancellation = $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: 'admin:999',
+        reason: 'A different cancellation reason.',
+    );
+
+    expect($secondCancellation->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($secondCancellation->revision())
+        ->toBe(1)
+        ->and($secondCancellation->instance()->cancelledBy())
+        ->toBe('user:123')
+        ->and($secondCancellation->instance()->cancellationReason())
+        ->toBe('Original cancellation reason.')
+        ->and($secondCancellation->instance()->cancelledAt()->getTimestamp())
+        ->toBe($originalTimestamp->getTimestamp())
+        ->and($secondCancellation->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Cancelled)
+        ->and($secondCancellation->nodeExecutions()[0]->status())
+        ->toBe(NodeExecutionStatus::Cancelled);
+
+    $persistedInstance = WorkflowInstanceModel::query()
+        ->where('public_id', $initialState->instance()->id()->toString())
+        ->firstOrFail();
+
+    expect($persistedInstance->cancelled_by)
+        ->toBe('user:123')
+        ->and($persistedInstance->cancellation_reason)
+        ->toBe('Original cancellation reason.');
+});
+
+it('rejects cancellation of a completed workflow without changing its state', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: '5005',
+    );
+
+    $completedState = $service->run($initialState->instance()->id());
+
+    expect($completedState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Completed);
+
+    expect(fn () => $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: 'admin:42',
+        reason: 'Attempted cancellation after completion.',
+    ))->toThrow(DomainException::class);
+
+    $persistedInstance = WorkflowInstanceModel::query()
+        ->where('public_id', $initialState->instance()->id()->toString())
+        ->firstOrFail();
+
+    expect($persistedInstance->status)
+        ->toBe(WorkflowInstanceStatus::Completed->value)
+        ->and($persistedInstance->cancelled_at)
+        ->toBeNull()
+        ->and($persistedInstance->cancelled_by)
+        ->toBeNull()
+        ->and($persistedInstance->cancellation_reason)
+        ->toBeNull();
+
+    $restoredState = app(
+        ExecutionRepository::class
+    )->findById($initialState->instance()->id());
+
+    expect($restoredState)->not->toBeNull()
+        ->and($restoredState->revision())
+        ->toBe($completedState->revision())
+        ->and($restoredState->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Completed);
+});
+
+it('rejects cancellation of a failed workflow without changing its state', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $taskId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($taskId, new NodeType('custom.failing'), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $taskId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $taskId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    $handler = new class implements NodeHandler
+    {
+        public function handle(ExecutionInput $input): ExecutionResult
+        {
+            throw new RuntimeException('Simulated failure for cancellation test.');
+        }
+    };
+
+    app(NodeHandlerRegistry::class)->register(
+        new NodeType('custom.failing'),
+        $handler,
+    );
+
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: '5006',
+    );
+
+    expect(fn () => $service->run($initialState->instance()->id()))
+        ->toThrow(
+            RuntimeException::class,
+            'Simulated failure for cancellation test.',
+        );
+
+    $failedState = app(
+        ExecutionRepository::class
+    )->findById($initialState->instance()->id());
+
+    expect($failedState)->not->toBeNull()
+        ->and($failedState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Failed);
+
+    expect(fn () => $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: 'admin:42',
+        reason: 'Attempted cancellation after failure.',
+    ))->toThrow(DomainException::class);
+
+    $restoredState = app(
+        ExecutionRepository::class
+    )->findById($initialState->instance()->id());
+
+    expect($restoredState)->not->toBeNull()
+        ->and($restoredState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Failed)
+        ->and($restoredState->revision())
+        ->toBe($failedState->revision())
+        ->and($restoredState->instance()->cancelledAt())
+        ->toBeNull()
+        ->and($restoredState->instance()->cancelledBy())
+        ->toBeNull()
+        ->and($restoredState->instance()->cancellationReason())
+        ->toBeNull()
+        ->and($restoredState->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Failed);
+});
+
+it('rejects cancellation with a blank actor or reason without changing the workflow', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: '5007',
+    );
+
+    expect(fn () => $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: '   ',
+        reason: 'Valid cancellation reason.',
+    ))->toThrow(DomainException::class, 'A cancellation actor is required.');
+
+    expect(fn () => $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: 'user:123',
+        reason: '   ',
+    ))->toThrow(DomainException::class, 'A cancellation reason is required');
+
+    $restoredState = app(
+        ExecutionRepository::class
+    )->findById($initialState->instance()->id());
+
+    expect($restoredState)->not->toBeNull()
+        ->and($restoredState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Pending)
+        ->and($restoredState->revision())
+        ->toBe(0)
+        ->and($restoredState->instance()->cancelledAt())
+        ->toBeNull()
+        ->and($restoredState->instance()->cancelledBy())
+        ->toBeNull()
+        ->and($restoredState->instance()->cancellationReason())
+        ->toBeNull();
+});
+
+it('validates cancellation metadata on repeated cancellation without changing original metadata', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: '5008',
+    );
+
+    $cancelledState = $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: 'user:123',
+        reason: 'Original cancellation reason.',
+    );
+
+    expect(fn () => $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: '   ',
+        reason: 'Another reason.',
+    ))->toThrow(DomainException::class, 'A cancellation actor is required.');
+
+    expect(fn () => $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: 'admin:42',
+        reason: '   ',
+    ))->toThrow(DomainException::class, 'A cancellation reason is required');
+
+    $restoredState = app(
+        ExecutionRepository::class
+    )->findById($initialState->instance()->id());
+
+    expect($restoredState)->not->toBeNull()
+        ->and($restoredState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($restoredState->revision())
+        ->toBe($cancelledState->revision())
+        ->and($restoredState->instance()->cancelledBy())
+        ->toBe('user:123')
+        ->and($restoredState->instance()->cancellationReason())
+        ->toBe('Original cancellation reason.')
+        ->and($restoredState->instance()->cancelledAt())
+        ->toEqual($cancelledState->instance()->cancelledAt());
+});
+
+it('prevents cancelled workflows from resuming or recovering and returns them unchanged from run', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: '5009',
+    );
+
+    $cancelledState = $service->cancel(
+        instanceId: $initialState->instance()->id(),
+        cancelledBy: 'user:123',
+        reason: 'Application withdrawn.',
+    );
+
+    expect($cancelledState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled);
+
+    // run() must return the terminal state without executing anything.
+    $runState = $service->run($initialState->instance()->id());
+
+    expect($runState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($runState->revision())
+        ->toBe($cancelledState->revision());
+
+    // A cancelled workflow cannot be resumed.
+    expect(fn () => $service->resume($initialState->instance()->id()))
+        ->toThrow(
+            LogicException::class,
+            'Only a waiting workflow execution can be resumed.',
+        );
+
+    // A cancelled workflow cannot be recovered.
+    expect(fn () => $service->recover($initialState->instance()->id()))
+        ->toThrow(
+            LogicException::class,
+            'Only a running workflow execution can be recovered.',
+        );
+
+    $restoredState = app(
+        ExecutionRepository::class
+    )->findById($initialState->instance()->id());
+
+    expect($restoredState)->not->toBeNull()
+        ->and($restoredState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($restoredState->revision())
+        ->toBe($cancelledState->revision())
+        ->and($restoredState->instance()->cancelledBy())
+        ->toBe('user:123')
+        ->and($restoredState->instance()->cancellationReason())
+        ->toBe('Application withdrawn.');
+});
+
+it('rolls back all cancellation changes when token persistence fails', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: $versionId,
+        subjectType: 'application',
+        subjectId: '5010',
+    );
+
+    $eventName = 'eloquent.updating: '.ExecutionTokenModel::class;
+
+    // Inject a failure when the repository tries to persist
+    // the cancelled execution token.
+    Event::listen(
+        $eventName,
+        static function (ExecutionTokenModel $token): void {
+            if ($token->status === ExecutionTokenStatus::Cancelled->value) {
+                throw new RuntimeException(
+                    'Simulated token persistence failure.',
+                );
+            }
+        },
+    );
+
+    try {
+        expect(fn () => $service->cancel(
+            instanceId: $initialState->instance()->id(),
+            cancelledBy: 'user:123',
+            reason: 'Testing transaction rollback.',
+        ))->toThrow(
+            RuntimeException::class,
+            'Simulated token persistence failure.',
+        );
+    } finally {
+        Event::forget($eventName);
+    }
+
+    // Reload the state from the database, not from the mutated
+    // in-memory objects used during the failed cancellation.
+    $restoredState = app(
+        ExecutionRepository::class
+    )->findById($initialState->instance()->id());
+
+    expect($restoredState)->not->toBeNull()
+        ->and($restoredState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Pending)
+        ->and($restoredState->revision())
+        ->toBe(0)
+        ->and($restoredState->instance()->cancelledAt())
+        ->toBeNull()
+        ->and($restoredState->instance()->cancelledBy())
+        ->toBeNull()
+        ->and($restoredState->instance()->cancellationReason())
+        ->toBeNull()
+        ->and($restoredState->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Created)
+        ->and($restoredState->nodeExecutions()[0]->status())
+        ->toBe(NodeExecutionStatus::Pending);
+
+    $persistedInstance = WorkflowInstanceModel::query()
+        ->where('public_id', $initialState->instance()->id()->toString())
+        ->firstOrFail();
+
+    expect($persistedInstance->status)
+        ->toBe(WorkflowInstanceStatus::Pending->value)
+        ->and($persistedInstance->execution_revision)
+        ->toBe(0)
+        ->and($persistedInstance->cancelled_at)
+        ->toBeNull()
+        ->and($persistedInstance->cancelled_by)
+        ->toBeNull()
+        ->and($persistedInstance->cancellation_reason)
+        ->toBeNull();
+
+    expect(NodeExecutionModel::query()
+        ->where('workflow_instance_id', $persistedInstance->getKey())
+        ->where('status', NodeExecutionStatus::Pending->value)
+        ->count())->toBe(1);
+
+    expect(ExecutionTokenModel::query()
+        ->where('workflow_instance_id', $persistedInstance->getKey())
+        ->where('status', ExecutionTokenStatus::Created->value)
+        ->count())->toBe(1);
 });

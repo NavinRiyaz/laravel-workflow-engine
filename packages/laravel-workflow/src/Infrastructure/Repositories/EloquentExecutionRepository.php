@@ -68,6 +68,9 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 'context' => $state->instance()->executionContext()->data(),
                 'context_version' => $state->instance()->executionContext()->version(),
                 'execution_revision' => 0,
+                'cancelled_at' => $state->instance()->cancelledAt(),
+                'cancelled_by' => $state->instance()->cancelledBy(),
+                'cancellation_reason' => $state->instance()->cancellationReason(),
             ]);
 
             $nodeIds = $this->nodeIdMap((int) $version->getKey());
@@ -126,6 +129,9 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 version: (int) $instance->context_version,
                 data: $instance->context ?? [],
             ),
+            cancelledAt: $instance->cancelled_at,
+            cancelledBy: $instance->cancelled_by,
+            cancellationReason: $instance->cancellation_reason,
         );
 
         $nodeIds = $this->nodeIdMap((int) $version->getKey());
@@ -291,6 +297,9 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 'status' => $state->instance()->status()->value,
                 'context' => $state->instance()->executionContext()->data(),
                 'context_version' => $state->instance()->executionContext()->version(),
+                'cancelled_at' => $state->instance()->cancelledAt(),
+                'cancelled_by' => $state->instance()->cancelledBy(),
+                'cancellation_reason' => $state->instance()->cancellationReason(),
             ]);
 
             foreach ($state->nodeExecutions() as $nodeExecution) {

@@ -74,6 +74,52 @@ it('fails a waiting node execution', function (): void {
     expect($execution->status())->toBe(NodeExecutionStatus::Failed);
 });
 
+it('cancels node executions in every nonterminal state', function (): void {
+    $pendingExecution = createNodeExecution();
+
+    $runningExecution = createNodeExecution();
+    $runningExecution->start();
+
+    $waitingExecution = createNodeExecution();
+    $waitingExecution->start();
+    $waitingExecution->wait();
+
+    foreach ([
+        $pendingExecution,
+        $runningExecution,
+        $waitingExecution,
+    ] as $execution) {
+        $execution->cancel();
+
+        expect($execution->status())->toBe(NodeExecutionStatus::Cancelled);
+    }
+});
+
+it('rejects cancellation of completed and failed node executions', function (): void {
+    $completedExecution = createNodeExecution();
+    $completedExecution->start();
+    $completedExecution->complete();
+
+    $failedExecution = createNodeExecution();
+    $failedExecution->start();
+    $failedExecution->fail();
+
+    expect(fn () => $completedExecution->cancel())
+        ->toThrow(DomainException::class)
+        ->and(fn () => $failedExecution->cancel())
+        ->toThrow(DomainException::class);
+});
+
+it('rejects repeated cancellation of a node execution', function (): void {
+    $execution = createNodeExecution();
+
+    $execution->cancel();
+
+    expect($execution->status())->toBe(NodeExecutionStatus::Cancelled)
+        ->and(fn () => $execution->cancel())
+        ->toThrow(DomainException::class);
+});
+
 it('rejects invalid lifecycle transitions', function (): void {
     $execution = createNodeExecution();
 
