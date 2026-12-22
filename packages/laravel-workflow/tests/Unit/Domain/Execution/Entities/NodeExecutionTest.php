@@ -153,3 +153,32 @@ it('reconstitutes an existing node execution', function (): void {
         ->and($execution->workflowNodeId()->equals($nodeId))->toBeTrue()
         ->and($execution->status())->toBe(NodeExecutionStatus::Completed);
 });
+
+it('returns a waiting node execution for clarification', function (): void {
+    $execution = createNodeExecution();
+    $execution->start();
+    $execution->wait();
+
+    $execution->returnForClarification(['reason' => 'Missing site plan.']);
+
+    expect($execution->status())->toBe(NodeExecutionStatus::Returned)
+        ->and($execution->output())->toBe(['reason' => 'Missing site plan.']);
+});
+
+it('returns only a waiting node execution for clarification', function (): void {
+    $execution = createNodeExecution();
+    $execution->start();
+
+    expect(fn () => $execution->returnForClarification([]))
+        ->toThrow(DomainException::class);
+});
+
+it('does not cancel a returned node execution', function (): void {
+    $execution = createNodeExecution();
+    $execution->start();
+    $execution->wait();
+    $execution->returnForClarification([]);
+
+    expect(fn () => $execution->cancel())
+        ->toThrow(DomainException::class);
+});

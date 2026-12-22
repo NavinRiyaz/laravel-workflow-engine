@@ -128,6 +128,19 @@ final class NodeExecution
         $this->status = NodeExecutionStatus::Completed;
     }
 
+    /**
+     * End this execution because the task was returned for clarification (ADR-063).
+     *
+     * @param  array<array-key, mixed>  $output
+     */
+    public function returnForClarification(array $output): void
+    {
+        $this->ensureStatus(NodeExecutionStatus::Waiting);
+
+        $this->output = (new WorkflowConfiguration($output))->toArray();
+        $this->status = NodeExecutionStatus::Returned;
+    }
+
     public function fail(): void
     {
         $this->ensureStatus(

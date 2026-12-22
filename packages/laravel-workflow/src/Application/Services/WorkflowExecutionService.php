@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Application\Services;
 
+use DateTimeZone;
 use DomainException;
 use InvalidArgumentException;
 use LogicException;
@@ -18,6 +19,7 @@ use NavinPrakash\LaravelWorkflow\Application\Enums\ExecutionResultStatus;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowNotReturned;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
@@ -213,6 +215,12 @@ final readonly class WorkflowExecutionService
         if ($instance->status() === WorkflowInstanceStatus::Waiting) {
             throw new LogicException(
                 'A waiting execution must be resumed before it can run.',
+            );
+        }
+
+        if ($instance->status() === WorkflowInstanceStatus::Returned) {
+            throw new LogicException(
+                'A returned execution must be resubmitted before it can run.',
             );
         }
 
@@ -545,12 +553,125 @@ final readonly class WorkflowExecutionService
         string $outcome,
         string $completedBy,
     ): ExecutionState {
-        if (trim($completedBy) === '') {
-            throw new InvalidArgumentException(
-                'A human task completion actor is required.',
+        $completedBy = $this->requireText(
+            $completedBy,
+            'A human task completion actor is required.',
+        );
+
+        [$state, $version, $token, $node] = $this->findWaitingHumanTask(
+            $workflowInstanceId,
+        );
+
+        if (! in_array($outcome, $node->outcomes(), true)) {
+            throw InvalidHumanTaskOutcome::forOutcome($outcome);
+        }
+
+        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+
+        // Keep earlier output, such as a resubmission record, next to the decision.
+        $nodeExecution->resume();
+        $nodeExecution->complete([
+            'outcome' => $outcome,
+            'completed_by' => $completedBy,
+        ] + $nodeExecution->output());
+
+        $token->resume();
+        $token->start();
+        $state->instance()->resume();
+
+        $state = $this->advance(
+            state: $state,
+            version: $version,
+            token: $token,
+            currentNode: $node,
+            outcome: $outcome,
+        );
+
+        return $this->execute($state, $version);
+    }
+
+    /**
+     * Return the waiting human task to the applicant for clarification (ADR-063).
+     *
+     * The workflow pauses as Returned. No transition is followed; the token
+     * stays at the human task until resubmit() is called.
+     */
+    public function returnForClarification(
+        PublicId $workflowInstanceId,
+        string $returnedBy,
+        string $reason,
+    ): ExecutionState {
+        $returnedBy = $this->requireText($returnedBy, 'A return actor is required.');
+        $reason = $this->requireText($reason, 'A return reason is required.');
+
+        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
+
+        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+
+        $nodeExecution->returnForClarification([
+            'returned_by' => $returnedBy,
+            'reason' => $reason,
+            'returned_at' => $this->timestamp(),
+        ] + $nodeExecution->output());
+
+        $state->instance()->returnForClarification();
+
+        return $this->save($state);
+    }
+
+    /**
+     * Continue a returned workflow after the applicant resubmits (ADR-063).
+     *
+     * The human task is entered again with a new node execution, so the
+     * returned execution stays in the history.
+     */
+    public function resubmit(
+        PublicId $workflowInstanceId,
+        string $resubmittedBy,
+    ): ExecutionState {
+        $resubmittedBy = $this->requireText(
+            $resubmittedBy,
+            'A resubmission actor is required.',
+        );
+
+        $state = $this->findExecution($workflowInstanceId);
+
+        if ($state->instance()->status() !== WorkflowInstanceStatus::Returned) {
+            throw WorkflowNotReturned::forInstance(
+                $workflowInstanceId->toString(),
             );
         }
 
+        $node = $this->findWorkflowVersion($state)->node(
+            $this->singleToken($state)->currentWorkflowNodeId(),
+        ) ?? throw new LogicException(
+            'The execution token references an unknown workflow node.',
+        );
+
+        $nodeExecution = NodeExecution::create(
+            id: $this->identifierGenerator->generate(),
+            workflowInstanceId: $state->instance()->id(),
+            workflowNodeId: $node->id(),
+        );
+
+        $nodeExecution->start();
+        $nodeExecution->wait([
+            'resubmitted_by' => $resubmittedBy,
+            'resubmitted_at' => $this->timestamp(),
+        ]);
+
+        $state->instance()->resubmit();
+
+        return $this->save($state->withNodeExecution($nodeExecution));
+    }
+
+    /**
+     * Load an execution that must be waiting at a human task.
+     *
+     * @return array{ExecutionState, WorkflowVersion, ExecutionToken, WorkflowNode}
+     */
+    private function findWaitingHumanTask(PublicId $workflowInstanceId): array
+    {
         $state = $this->findExecution($workflowInstanceId);
         $version = $this->findWorkflowVersion($state);
         $token = $this->singleToken($state);
@@ -567,31 +688,25 @@ final readonly class WorkflowExecutionService
             );
         }
 
-        if (! in_array($outcome, $node->outcomes(), true)) {
-            throw InvalidHumanTaskOutcome::forOutcome($outcome);
+        return [$state, $version, $token, $node];
+    }
+
+    private function requireText(string $value, string $message): string
+    {
+        $value = trim($value);
+
+        if ($value === '') {
+            throw new InvalidArgumentException($message);
         }
 
-        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+        return $value;
+    }
 
-        $nodeExecution->resume();
-        $nodeExecution->complete([
-            'outcome' => $outcome,
-            'completed_by' => $completedBy,
-        ]);
-
-        $token->resume();
-        $token->start();
-        $state->instance()->resume();
-
-        $state = $this->advance(
-            state: $state,
-            version: $version,
-            token: $token,
-            currentNode: $node,
-            outcome: $outcome,
-        );
-
-        return $this->execute($state, $version);
+    private function timestamp(): string
+    {
+        return $this->clock->now()
+            ->setTimezone(new DateTimeZone('UTC'))
+            ->format(DATE_ATOM);
     }
 
     /**

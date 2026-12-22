@@ -9,6 +9,7 @@ enum WorkflowInstanceStatus: string
     case Pending = 'pending';
     case Running = 'running';
     case Waiting = 'waiting';
+    case Returned = 'returned';
     case Completed = 'completed';
     case Failed = 'failed';
     case Cancelled = 'cancelled';

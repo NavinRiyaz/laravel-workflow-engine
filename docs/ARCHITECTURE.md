@@ -571,6 +571,8 @@ If the previous assignee cannot receive the task, the configured fallback
 assignment policy applies. The exact availability and fallback resolution
 contracts remain to be specified.
 
+A returned workflow has the dedicated `returned` status (ADR-070).
+
 Re-entering a node creates a new NodeExecution rather than overwriting
 earlier history. The host application maps generic workflow waiting and
 resumption events to its own business lifecycle statuses.

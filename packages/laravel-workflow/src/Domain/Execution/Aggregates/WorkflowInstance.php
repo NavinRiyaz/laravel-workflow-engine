@@ -169,6 +169,26 @@ final class WorkflowInstance
         $this->status = WorkflowInstanceStatus::Running;
     }
 
+    /**
+     * Pause the workflow while the applicant clarifies (ADR-063). Not terminal.
+     */
+    public function returnForClarification(): void
+    {
+        $this->ensureStatus(WorkflowInstanceStatus::Waiting);
+
+        $this->status = WorkflowInstanceStatus::Returned;
+    }
+
+    /**
+     * Continue a returned workflow after the applicant resubmits (ADR-063).
+     */
+    public function resubmit(): void
+    {
+        $this->ensureStatus(WorkflowInstanceStatus::Returned);
+
+        $this->status = WorkflowInstanceStatus::Waiting;
+    }
+
     public function complete(): void
     {
         $this->ensureStatus(WorkflowInstanceStatus::Running);
@@ -195,6 +215,7 @@ final class WorkflowInstance
             WorkflowInstanceStatus::Pending,
             WorkflowInstanceStatus::Running,
             WorkflowInstanceStatus::Waiting,
+            WorkflowInstanceStatus::Returned,
         );
 
         $validatedActor = self::validateCancelledBy($cancelledBy);

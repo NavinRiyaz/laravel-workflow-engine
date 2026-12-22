@@ -14,6 +14,7 @@ use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionResult;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionTokenOwnershipException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowNotReturned;
 use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Application\Services\WorkflowExecutionService;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
@@ -2029,3 +2030,159 @@ it('routes by a condition on context data written by an action', function (int $
     'high cost follows the condition' => [6000000, 'highRiskEndId'],
     'low cost follows the fallback' => [100000, 'standardEndId'],
 ]);
+
+it('returns a human task for clarification without following a transition', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+
+    $state = app(WorkflowExecutionService::class)->returnForClarification(
+        workflowInstanceId: $instanceId,
+        returnedBy: 'clerk:1',
+        reason: 'The site plan is missing.',
+    );
+
+    $returnedTask = $state->nodeExecutions()[1];
+
+    expect($state->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Returned)
+        ->and($state->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Waiting)
+        ->and($state->executionTokens()[0]->currentWorkflowNodeId()->equals($workflow['taskIds'][0]))
+        ->toBeTrue()
+        ->and($state->nodeExecutions())
+        ->toHaveCount(2)
+        ->and($returnedTask->status())
+        ->toBe(NodeExecutionStatus::Returned)
+        ->and($returnedTask->output()['returned_by'])
+        ->toBe('clerk:1')
+        ->and($returnedTask->output()['reason'])
+        ->toBe('The site plan is missing.')
+        ->and($returnedTask->output())
+        ->toHaveKey('returned_at');
+});
+
+it('enters the human task again after resubmission and keeps the history', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+    $service = app(WorkflowExecutionService::class);
+
+    $service->returnForClarification($instanceId, 'clerk:1', 'The site plan is missing.');
+
+    $state = $service->resubmit($instanceId, 'applicant:7');
+
+    expect($state->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Waiting)
+        ->and($state->nodeExecutions())
+        ->toHaveCount(3)
+        ->and($state->nodeExecutions()[1]->status())
+        ->toBe(NodeExecutionStatus::Returned)
+        ->and($state->nodeExecutions()[2]->status())
+        ->toBe(NodeExecutionStatus::Waiting)
+        ->and($state->nodeExecutions()[2]->workflowNodeId()->equals($workflow['taskIds'][0]))
+        ->toBeTrue();
+
+    $state = $service->completeHumanTask($instanceId, 'approved', 'clerk:1');
+
+    $decidedTask = $state->nodeExecutions()[2];
+
+    expect($state->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Completed)
+        ->and($decidedTask->output()['outcome'])
+        ->toBe('approved')
+        ->and($decidedTask->output()['resubmitted_by'])
+        ->toBe('applicant:7')
+        ->and($decidedTask->output())
+        ->toHaveKey('resubmitted_at');
+});
+
+it('supports returning a human task more than once', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+    $service = app(WorkflowExecutionService::class);
+
+    $service->returnForClarification($instanceId, 'clerk:1', 'The site plan is missing.');
+    $service->resubmit($instanceId, 'applicant:7');
+    $service->returnForClarification($instanceId, 'clerk:1', 'The site plan is unsigned.');
+    $state = $service->resubmit($instanceId, 'applicant:7');
+
+    $statuses = array_map(
+        fn ($execution) => $execution->status(),
+        $state->nodeExecutions(),
+    );
+
+    expect($statuses)->toBe([
+        NodeExecutionStatus::Completed,
+        NodeExecutionStatus::Returned,
+        NodeExecutionStatus::Returned,
+        NodeExecutionStatus::Waiting,
+    ]);
+});
+
+it('returns only a workflow that is waiting at a human task', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+
+    $state = app(WorkflowExecutionService::class)->start(
+        workflowVersionId: $workflow['versionId'],
+        subjectType: 'application',
+        subjectId: '9001',
+    );
+
+    expect(fn () => app(WorkflowExecutionService::class)->returnForClarification($state->instance()->id(), 'clerk:1', 'Missing plan.'))
+        ->toThrow(HumanTaskNotWaiting::class);
+});
+
+it('resubmits only a returned workflow', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+
+    expect(fn () => app(WorkflowExecutionService::class)->resubmit($instanceId, 'applicant:7'))
+        ->toThrow(WorkflowNotReturned::class);
+});
+
+it('rejects a return or resubmission without an actor or reason', function (Closure $call): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+
+    expect(fn () => $call(app(WorkflowExecutionService::class), $instanceId))
+        ->toThrow(InvalidArgumentException::class);
+})->with([
+    'blank return actor' => [fn (WorkflowExecutionService $service, PublicId $id) => $service->returnForClarification($id, ' ', 'Missing plan.')],
+    'blank return reason' => [fn (WorkflowExecutionService $service, PublicId $id) => $service->returnForClarification($id, 'clerk:1', ' ')],
+    'blank resubmission actor' => [fn (WorkflowExecutionService $service, PublicId $id) => $service->resubmit($id, ' ')],
+]);
+
+it('refuses other operations while a workflow is returned', function (Closure $call, string $exception): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+    $service = app(WorkflowExecutionService::class);
+
+    $service->returnForClarification($instanceId, 'clerk:1', 'The site plan is missing.');
+
+    expect(fn () => $call($service, $instanceId))->toThrow($exception);
+
+    expect(app(ExecutionRepository::class)->findById($instanceId)->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Returned);
+})->with([
+    'complete' => [fn (WorkflowExecutionService $service, PublicId $id) => $service->completeHumanTask($id, 'approved', 'clerk:1'), HumanTaskNotWaiting::class],
+    'return again' => [fn (WorkflowExecutionService $service, PublicId $id) => $service->returnForClarification($id, 'clerk:1', 'Again.'), HumanTaskNotWaiting::class],
+    'resume' => [fn (WorkflowExecutionService $service, PublicId $id) => $service->resume($id), LogicException::class],
+    'run' => [fn (WorkflowExecutionService $service, PublicId $id) => $service->run($id), LogicException::class],
+    'recover' => [fn (WorkflowExecutionService $service, PublicId $id) => $service->recover($id), LogicException::class],
+]);
+
+it('cancels a returned workflow', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+    $service = app(WorkflowExecutionService::class);
+
+    $service->returnForClarification($instanceId, 'clerk:1', 'The site plan is missing.');
+
+    $state = $service->cancel($instanceId, 'admin:1', 'Applicant withdrew.');
+
+    expect($state->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Cancelled)
+        ->and($state->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Cancelled)
+        ->and($state->nodeExecutions()[1]->status())
+        ->toBe(NodeExecutionStatus::Returned);
+});

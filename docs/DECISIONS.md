@@ -941,6 +941,33 @@ Recording evaluated conditions in execution history (ADR-067) is delivered
 with the history model. Registered PHP condition handlers (ADR-015) are
 deferred until a use case requires them.
 
+### ADR-070 — Returned workflow status
+
+**Status:** Accepted
+
+Return for clarification (ADR-063) uses a dedicated `returned` workflow
+instance status, separate from general suspension (ADR-028).
+
+The following rules apply:
+
+1. Any human task that is waiting can be returned. Returning requires an
+   actor and a reason.
+2. The current node execution ends with the `returned` status and records
+   the actor, reason and time. No transition is followed; the execution
+   token stays at the human task.
+3. Only a returned workflow can be resubmitted. Resubmission requires an
+   actor and enters the same human task again with a new node execution,
+   which records the resubmitting actor and time. Earlier executions are
+   preserved.
+4. A returned workflow cannot be completed, resumed, run or recovered.
+   It can be cancelled.
+5. A future general suspension (ADR-028) uses its own status, so
+   resubmission only ever continues a return.
+
+Who receives the resubmitted task (ADR-064) is decided with assignment.
+Recording returns and resubmissions as distinct history events (ADR-024)
+is delivered with the history model.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

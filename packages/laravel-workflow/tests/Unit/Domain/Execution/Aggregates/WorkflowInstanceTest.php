@@ -312,3 +312,43 @@ it('enforces the 255-character cancellation actor limit', function (): void {
         ->and($invalidInstance->cancelledBy())
         ->toBeNull();
 });
+
+it('returns a waiting instance for clarification and resubmits it', function (): void {
+    $instance = createWorkflowInstance();
+    $instance->start();
+    $instance->wait();
+
+    $instance->returnForClarification();
+    expect($instance->status())->toBe(WorkflowInstanceStatus::Returned);
+
+    $instance->resubmit();
+    expect($instance->status())->toBe(WorkflowInstanceStatus::Waiting);
+});
+
+it('returns only a waiting instance for clarification', function (): void {
+    $instance = createWorkflowInstance();
+    $instance->start();
+
+    expect(fn () => $instance->returnForClarification())
+        ->toThrow(DomainException::class);
+});
+
+it('resubmits only a returned instance', function (): void {
+    $instance = createWorkflowInstance();
+    $instance->start();
+    $instance->wait();
+
+    expect(fn () => $instance->resubmit())
+        ->toThrow(DomainException::class);
+});
+
+it('allows a returned instance to be cancelled', function (): void {
+    $instance = createWorkflowInstance();
+    $instance->start();
+    $instance->wait();
+    $instance->returnForClarification();
+
+    $instance->cancel(new DateTimeImmutable, 'admin:1', 'Applicant withdrew.');
+
+    expect($instance->status())->toBe(WorkflowInstanceStatus::Cancelled);
+});
