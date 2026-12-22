@@ -244,8 +244,9 @@ it('executes a published workflow from start to end and persists its results', f
 
     expect($taskExecution)
         ->not->toBeNull()
+        // MySQL does not keep JSON object key order, so compare without it.
         ->and($taskExecution->output())
-        ->toBe([
+        ->toEqual([
             'approved' => true,
             'reviewer' => 'test-reviewer',
         ]);
@@ -256,8 +257,9 @@ it('executes a published workflow from start to end and persists its results', f
 
     expect($instanceModel->status)
         ->toBe(WorkflowInstanceStatus::Completed->value)
+        // MySQL does not keep JSON object key order, so compare without it.
         ->and($instanceModel->context)
-        ->toBe([
+        ->toEqual([
             'application_id' => 1001,
             'approved' => true,
         ]);
@@ -783,8 +785,9 @@ it('recovers an expired worker claim and rejects the stale worker result', funct
         ->not->toBe($handler->claimIds[1])
         ->and($finalState->instance()->status())
         ->toBe(WorkflowInstanceStatus::Completed)
+        // MySQL does not keep JSON object key order, so compare without it.
         ->and($finalState->instance()->executionContext()->data())
-        ->toBe([
+        ->toEqual([
             'application_id' => 5001,
             'recovered_result' => true,
         ]);
@@ -1860,8 +1863,9 @@ it('follows the approved transition and records the decision', function (): void
         ->toHaveCount(3)
         ->and($state->nodeExecutions()[1]->status())
         ->toBe(NodeExecutionStatus::Completed)
+        // MySQL does not keep JSON object key order, so compare without it.
         ->and($state->nodeExecutions()[1]->output())
-        ->toBe(['outcome' => 'approved', 'completed_by' => 'user:42'])
+        ->toEqual(['outcome' => 'approved', 'completed_by' => 'user:42'])
         ->and($state->nodeExecutions()[2]->workflowNodeId()->equals($workflow['approvedEndId']))
         ->toBeTrue();
 });
@@ -2538,7 +2542,8 @@ it('records a failed action with its exception class but not its message', funct
     $outbox = OutboxMessageModel::query()->orderByDesc('id')->first();
 
     expect($last->event_type)->toBe('workflow.failed')
-        ->and($last->data)->toBe([
+        // MySQL does not keep JSON object key order, so compare without it.
+        ->and($last->data)->toEqual([
             'reason' => 'The action handler failed.',
             'exception' => RuntimeException::class,
         ])
