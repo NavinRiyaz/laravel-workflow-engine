@@ -1051,6 +1051,41 @@ The following rules apply:
    Slow work belongs in queued listeners.
 7. Webhooks and pruning of dispatched messages are separate steps.
 
+### ADR-074 — Task assignment v1
+
+**Status:** Accepted
+
+Implements ADR-021 and the first version of ADR-064 for human tasks.
+
+The following rules apply:
+
+1. Every human-task node configures a non-empty `assignees` list of
+   targets, each `{"type": "...", "id": "..."}`. Publication rejects a
+   human task without one (fail closed).
+2. The host resolves targets to actor identifiers through the
+   `AssigneeResolver` contract. The package default resolves only `user`
+   targets, whose `id` is the actor identifier, and refuses every other
+   type.
+3. When a human task becomes active, its targets are resolved once and
+   stored as task assignments: assignee, source target and resolution
+   time. Later membership changes do not alter them. Each assignment
+   records a `human_task.assigned` event.
+4. If resolution returns nobody, the task waits without assignees and a
+   `human_task.unassigned` event is recorded, so it can be reassigned once
+   reassignment exists (ADR-025).
+5. Only an actor with an active assignment can complete or return the
+   task. With several assignees the first decision wins and the other
+   assignments are cancelled. ALL and THRESHOLD strategies follow with
+   ADR-022. Host authorization remains authoritative and runs first.
+6. A resubmitted task is assigned by the node's `resubmission_assignment`
+   policy (ADR-064): `previous_assignee` (default, the actor who returned
+   it), `node_assignment` (resolve `assignees` again) or
+   `specific_assignee` (resolve the configured `specific_assignee`
+   target).
+7. Availability is not checked in v1: the package cannot know who is
+   unavailable. Availability detection and the ADR-064 fallback remain
+   future work.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

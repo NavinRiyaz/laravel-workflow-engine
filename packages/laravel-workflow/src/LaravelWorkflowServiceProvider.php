@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace NavinPrakash\LaravelWorkflow;
 
 use Illuminate\Support\ServiceProvider;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\AssigneeResolver;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Assignment\UserAssigneeResolver;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Console\DispatchOutboxCommand;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Identifiers\SymfonyUuidV7Generator;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentExecutionRepository;
@@ -52,6 +54,12 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
 
         $this->app->singleton(
             ActionHandlerRegistry::class,
+        );
+
+        // Hosts bind their own resolver for roles and teams (ADR-074).
+        $this->app->singleton(
+            AssigneeResolver::class,
+            UserAssigneeResolver::class,
         );
 
         $this->app->singleton(

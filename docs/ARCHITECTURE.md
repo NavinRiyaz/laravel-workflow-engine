@@ -519,6 +519,8 @@ Record:
 
 Membership changes do not silently change existing assignments.
 
+The first version of assignment is defined in ADR-074.
+
 ### 11.3 Human-task outcomes
 
 A human task is completed with one named outcome configured on the node,

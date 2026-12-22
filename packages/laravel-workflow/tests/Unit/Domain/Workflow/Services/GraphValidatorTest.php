@@ -602,7 +602,7 @@ function createHumanTaskOutcomeVersion(array $taskConfiguration, array $transiti
     );
 
     $start = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000110'), NodeType::start(), []);
-    $task = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000111'), NodeType::humanTask(), $taskConfiguration);
+    $task = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000111'), NodeType::humanTask(), $taskConfiguration + ['assignees' => [['type' => 'role', 'id' => 'reviewers']]]);
 
     $version->addNode($start);
     $version->addNode($task);
@@ -692,7 +692,7 @@ function createRoutingVersion(array $routes, ?NodeType $routingNodeType = null):
     $router = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000311'),
         $routingNodeType,
-        $routingNodeType->isAction() ? ['action' => 'tests.route'] : ['outcomes' => ['approved']],
+        $routingNodeType->isAction() ? ['action' => 'tests.route'] : ['outcomes' => ['approved']] + ['assignees' => [['type' => 'role', 'id' => 'reviewers']]],
     );
 
     $version->addNode($start);
@@ -796,10 +796,10 @@ function createLoopVersion(array $loopConfiguration, bool $directorIsAction = fa
     );
 
     $start = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000410'), NodeType::start(), []);
-    $clerk = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000411'), NodeType::humanTask(), ['outcomes' => ['approved']]);
+    $clerk = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000411'), NodeType::humanTask(), ['outcomes' => ['approved']] + ['assignees' => [['type' => 'role', 'id' => 'reviewers']]]);
     $director = $directorIsAction
         ? new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000412'), NodeType::action(), ['action' => 'tests.check'])
-        : new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000412'), NodeType::humanTask(), ['outcomes' => ['approved', 'send_back']]);
+        : new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000412'), NodeType::humanTask(), ['outcomes' => ['approved', 'send_back']] + ['assignees' => [['type' => 'role', 'id' => 'reviewers']]]);
     $end = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000413'), NodeType::end(), []);
 
     foreach ([$start, $clerk, $director, $end] as $node) {
@@ -864,3 +864,41 @@ it('rejects a loop that does not point back to an earlier node', function (): vo
     expect(fn () => (new GraphValidator)->validate($version))
         ->toThrow(DomainException::class, 'A workflow loop transition must point back to an earlier node.');
 });
+
+it('accepts valid human task assignment configuration', function (array $assignment): void {
+    $version = createHumanTaskOutcomeVersion(['outcomes' => ['approved']] + $assignment, ['approved']);
+
+    expect((new GraphValidator)->validate($version))
+        ->toBeInstanceOf(GraphValidationResult::class);
+})->with([
+    'default policy' => [[]],
+    'node assignment' => [['resubmission_assignment' => 'node_assignment']],
+    'specific assignee' => [['resubmission_assignment' => 'specific_assignee', 'specific_assignee' => ['type' => 'user', 'id' => 'director:1']]],
+]);
+
+it('rejects invalid human task assignment configuration', function (array $configuration, string $message): void {
+    $version = new WorkflowVersion(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000800'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000801'),
+    );
+
+    $start = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000810'), NodeType::start(), []);
+    $task = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000811'), NodeType::humanTask(), ['outcomes' => ['approved']] + $configuration);
+    $end = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000812'), NodeType::end(), []);
+
+    foreach ([$start, $task, $end] as $node) {
+        $version->addNode($node);
+    }
+
+    $version->addTransition(new WorkflowTransition(PublicId::fromString('019a0000-0000-7000-8000-000000000820'), $start->id(), $task->id(), TransitionType::Exclusive, []));
+    $version->addTransition(new WorkflowTransition(PublicId::fromString('019a0000-0000-7000-8000-000000000821'), $task->id(), $end->id(), TransitionType::Exclusive, ['outcome' => 'approved']));
+
+    expect(fn () => (new GraphValidator)->validate($version))
+        ->toThrow(DomainException::class, $message);
+})->with([
+    'missing assignees' => [[], 'A workflow human task must define at least one assignee.'],
+    'empty assignees' => [['assignees' => []], 'A workflow human task must define at least one assignee.'],
+    'malformed assignee' => [['assignees' => [['id' => 'clerk']]], 'An assignment target must contain a type and an id.'],
+    'unknown policy' => [['assignees' => [['type' => 'role', 'id' => 'clerk']], 'resubmission_assignment' => 'anyone'], 'A human task has an unknown resubmission assignment policy.'],
+    'specific policy without target' => [['assignees' => [['type' => 'role', 'id' => 'clerk']], 'resubmission_assignment' => 'specific_assignee'], 'An assignment target must contain a type and an id.'],
+]);

@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ActionHandler;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\AssigneeResolver;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
@@ -15,9 +16,12 @@ use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionTokenOwnershipE
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\NotAssignedToTask;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\UnresolvableAssignmentTarget;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowNotReturned;
 use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Application\Services\WorkflowExecutionService;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowInstanceStatus;
@@ -27,7 +31,9 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowTransition;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\TransitionType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Services\GraphValidator;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\AssignmentTarget;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Assignment\UserAssigneeResolver;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\ExecutionTokenModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\NodeExecutionModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\OutboxMessageModel;
@@ -37,6 +43,17 @@ use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\Workflo
 
 beforeEach(function (): void {
     Artisan::call('migrate:fresh', ['--force' => true]);
+
+    // Everyone these tests act as belongs to the "reviewers" role.
+    app()->instance(AssigneeResolver::class, new class implements AssigneeResolver
+    {
+        public function resolve(AssignmentTarget $target, WorkflowInstance $instance): array
+        {
+            return $target->type() === 'role' && $target->id() === 'reviewers'
+                ? ['clerk:1', 'director:1', 'user:1', 'user:2', 'user:3', 'user:42']
+                : [$target->id()];
+        }
+    });
 });
 
 it('executes a published workflow from start to end and persists its results', function (): void {
@@ -1757,6 +1774,7 @@ function publishHumanTaskWorkflow(array $taskLabels = ['Junior clerk review']): 
         $version->addNode(new WorkflowNode($taskIds[$index], NodeType::humanTask(), [
             'label' => $label,
             'outcomes' => ['approved', 'rejected'],
+            'assignees' => [['type' => 'role', 'id' => 'reviewers']],
         ]));
     }
 
@@ -2223,6 +2241,7 @@ function publishReviewChain(int $taskCount, array $loops): array
 
         $version->addNode(new WorkflowNode($taskId, NodeType::humanTask(), [
             'outcomes' => ['approved', ...$loopOutcomes],
+            'assignees' => [['type' => 'role', 'id' => 'reviewers']],
         ]));
     }
 
@@ -2392,7 +2411,13 @@ it('records the full lifecycle of a workflow in history and the outbox', functio
 
     $history = historyOf($instanceId);
 
-    expect(array_map(fn (WorkflowHistoryModel $event): string => $event->event_type, $history))->toBe([
+    // Assignment events are covered by their own tests.
+    $lifecycle = array_values(array_filter(
+        $history,
+        fn (WorkflowHistoryModel $event): bool => $event->event_type !== 'human_task.assigned',
+    ));
+
+    expect(array_map(fn (WorkflowHistoryModel $event): string => $event->event_type, $lifecycle))->toBe([
         'workflow.started',
         'transition.followed',
         'human_task.waiting',
@@ -2400,10 +2425,10 @@ it('records the full lifecycle of a workflow in history and the outbox', functio
         'transition.followed',
         'workflow.completed',
     ])
-        ->and($history[0]->data)->toMatchArray(['subject_type' => 'application', 'subject_id' => '7001'])
-        ->and($history[3]->actor)->toBe('clerk:1')
-        ->and($history[3]->data)->toBe(['outcome' => 'approved'])
-        ->and($history[4]->data['to_node_id'])->toBe($workflow['approvedEndId']->toString())
+        ->and($lifecycle[0]->data)->toMatchArray(['subject_type' => 'application', 'subject_id' => '7001'])
+        ->and($lifecycle[3]->actor)->toBe('clerk:1')
+        ->and($lifecycle[3]->data)->toBe(['outcome' => 'approved'])
+        ->and($lifecycle[4]->data['to_node_id'])->toBe($workflow['approvedEndId']->toString())
         ->and(OutboxMessageModel::query()->orderBy('id')->pluck('public_id')->all())
         ->toBe(array_map(fn (WorkflowHistoryModel $event): string => $event->public_id, $history));
 });
@@ -2518,4 +2543,197 @@ it('records a failed action with its exception class but not its message', funct
         ])
         ->and(json_encode($last->data))->not->toContain('P1234567')
         ->and(json_encode($outbox?->payload))->not->toContain('P1234567');
+});
+
+/**
+ * Publish start -> one human task -> end, with the given task configuration,
+ * and start it so the task is waiting.
+ *
+ * @param  array<string, mixed>  $taskConfiguration
+ * @return array{instanceId: PublicId, taskId: PublicId}
+ */
+function startAssignedTask(array $taskConfiguration): array
+{
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $taskId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($taskId, NodeType::humanTask(), ['outcomes' => ['approved']] + $taskConfiguration));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+    $version->addTransition(new WorkflowTransition(PublicId::fromString((string) Str::uuid7()), $startId, $taskId, TransitionType::Exclusive, []));
+    $version->addTransition(new WorkflowTransition(PublicId::fromString((string) Str::uuid7()), $taskId, $endId, TransitionType::Exclusive, ['outcome' => 'approved']));
+
+    $repository = app(WorkflowVersionRepository::class);
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    return ['instanceId' => startHumanTaskWorkflow($versionId), 'taskId' => $taskId];
+}
+
+/**
+ * @return array<string, string> Assignee => status, for the latest task execution.
+ */
+function assignmentsOf(PublicId $instanceId): array
+{
+    $state = app(ExecutionRepository::class)->findById($instanceId);
+    $latest = array_last($state->nodeExecutions());
+    $statuses = [];
+
+    foreach ($state->taskAssignments() as $assignment) {
+        if ($assignment->nodeExecutionId()->equals($latest->id())) {
+            $statuses[$assignment->assignee()] = $assignment->status()->value;
+        }
+    }
+
+    return $statuses;
+}
+
+it('assigns a human task to the resolved actors when it becomes active', function (): void {
+    $task = startAssignedTask(['assignees' => [
+        ['type' => 'user', 'id' => 'clerk:1'],
+        ['type' => 'user', 'id' => 'director:1'],
+        ['type' => 'user', 'id' => 'clerk:1'],
+    ]]);
+
+    $state = app(ExecutionRepository::class)->findById($task['instanceId']);
+    $assigned = array_values(array_filter(
+        historyOf($task['instanceId']),
+        fn (WorkflowHistoryModel $event): bool => $event->event_type === 'human_task.assigned',
+    ));
+
+    expect(assignmentsOf($task['instanceId']))->toBe(['clerk:1' => 'active', 'director:1' => 'active'])
+        ->and($state->taskAssignments()[0]->targetType())->toBe('user')
+        ->and($state->taskAssignments()[0]->targetId())->toBe('clerk:1')
+        ->and($assigned)->toHaveCount(2)
+        ->and($assigned[0]->data)->toBe(['assignee' => 'clerk:1', 'target_type' => 'user', 'target_id' => 'clerk:1']);
+});
+
+it('lets only an assigned actor complete or return a task', function (string $method, array $arguments): void {
+    $task = startAssignedTask(['assignees' => [['type' => 'user', 'id' => 'clerk:1']]]);
+
+    expect(fn () => app(WorkflowExecutionService::class)->{$method}($task['instanceId'], ...$arguments))
+        ->toThrow(NotAssignedToTask::class, 'Actor "stranger:1" is not assigned to the current human task.');
+
+    expect(app(ExecutionRepository::class)->findById($task['instanceId'])->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Waiting)
+        ->and(assignmentsOf($task['instanceId']))->toBe(['clerk:1' => 'active']);
+})->with([
+    'complete' => ['completeHumanTask', ['approved', 'stranger:1']],
+    'return' => ['returnForClarification', ['stranger:1', 'Missing documents.']],
+]);
+
+it('completes the deciding assignment and cancels the others', function (): void {
+    $task = startAssignedTask(['assignees' => [
+        ['type' => 'user', 'id' => 'clerk:1'],
+        ['type' => 'user', 'id' => 'director:1'],
+    ]]);
+
+    $state = app(WorkflowExecutionService::class)->completeHumanTask($task['instanceId'], 'approved', 'director:1');
+
+    $statuses = [];
+
+    foreach ($state->taskAssignments() as $assignment) {
+        $statuses[$assignment->assignee()] = $assignment->status()->value;
+    }
+
+    expect($state->instance()->status())->toBe(WorkflowInstanceStatus::Completed)
+        ->and($statuses)->toBe(['clerk:1' => 'cancelled', 'director:1' => 'completed']);
+});
+
+it('keeps the assignment snapshot when role membership changes', function (): void {
+    $task = startAssignedTask(['assignees' => [['type' => 'role', 'id' => 'reviewers']]]);
+
+    app()->instance(AssigneeResolver::class, new class implements AssigneeResolver
+    {
+        public function resolve(AssignmentTarget $target, WorkflowInstance $instance): array
+        {
+            return ['newcomer:1'];
+        }
+    });
+
+    $service = app(WorkflowExecutionService::class);
+
+    expect(fn () => $service->completeHumanTask($task['instanceId'], 'approved', 'newcomer:1'))
+        ->toThrow(NotAssignedToTask::class);
+
+    expect($service->completeHumanTask($task['instanceId'], 'approved', 'clerk:1')->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Completed);
+});
+
+it('waits without assignees when nobody matches and records it', function (): void {
+    app()->instance(AssigneeResolver::class, new class implements AssigneeResolver
+    {
+        public function resolve(AssignmentTarget $target, WorkflowInstance $instance): array
+        {
+            return [];
+        }
+    });
+
+    $task = startAssignedTask(['assignees' => [['type' => 'role', 'id' => 'empty_role']]]);
+
+    expect(assignmentsOf($task['instanceId']))->toBe([])
+        ->and(app(ExecutionRepository::class)->findById($task['instanceId'])->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Waiting)
+        ->and(array_last(historyOf($task['instanceId']))->event_type)->toBe('human_task.unassigned')
+        ->and(fn () => app(WorkflowExecutionService::class)->completeHumanTask($task['instanceId'], 'approved', 'clerk:1'))
+        ->toThrow(NotAssignedToTask::class);
+});
+
+it('refuses role targets with the default resolver', function (): void {
+    app()->instance(AssigneeResolver::class, new UserAssigneeResolver);
+
+    expect(fn () => startAssignedTask(['assignees' => [['type' => 'role', 'id' => 'reviewers']]]))
+        ->toThrow(UnresolvableAssignmentTarget::class);
+});
+
+it('assigns a resubmitted task by the configured policy', function (array $policy, array $expected): void {
+    $task = startAssignedTask(['assignees' => [
+        ['type' => 'user', 'id' => 'clerk:1'],
+        ['type' => 'user', 'id' => 'user:2'],
+    ]] + $policy);
+
+    $service = app(WorkflowExecutionService::class);
+    $service->returnForClarification($task['instanceId'], 'user:2', 'The site plan is missing.');
+    $service->resubmit($task['instanceId'], 'applicant:9');
+
+    expect(assignmentsOf($task['instanceId']))->toBe($expected);
+})->with([
+    'previous assignee by default' => [[], ['user:2' => 'active']],
+    'node assignment' => [['resubmission_assignment' => 'node_assignment'], ['clerk:1' => 'active', 'user:2' => 'active']],
+    'specific assignee' => [
+        ['resubmission_assignment' => 'specific_assignee', 'specific_assignee' => ['type' => 'user', 'id' => 'director:1']],
+        ['director:1' => 'active'],
+    ],
+]);
+
+it('records the previous assignee as the source of a resubmitted assignment', function (): void {
+    $task = startAssignedTask(['assignees' => [['type' => 'user', 'id' => 'clerk:1']]]);
+    $service = app(WorkflowExecutionService::class);
+
+    $service->returnForClarification($task['instanceId'], 'clerk:1', 'The site plan is missing.');
+    $state = $service->resubmit($task['instanceId'], 'applicant:9');
+
+    $resubmitted = array_last($state->taskAssignments());
+
+    expect($resubmitted->targetType())->toBe('previous_assignee')
+        ->and($resubmitted->targetId())->toBe('clerk:1')
+        ->and($state->taskAssignments()[0]->status()->value)->toBe('completed');
+});
+
+it('cancels active assignments when the workflow is cancelled', function (): void {
+    $task = startAssignedTask(['assignees' => [['type' => 'user', 'id' => 'clerk:1']]]);
+
+    app(WorkflowExecutionService::class)->cancel($task['instanceId'], 'admin:1', 'Duplicate application.');
+
+    expect(assignmentsOf($task['instanceId']))->toBe(['clerk:1' => 'cancelled']);
 });

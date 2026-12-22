@@ -8,6 +8,7 @@ use DateTimeZone;
 use DomainException;
 use InvalidArgumentException;
 use LogicException;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\AssigneeResolver;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
@@ -20,10 +21,12 @@ use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyExce
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\NotAssignedToTask;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowNotReturned;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\TaskAssignment;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowEventType;
@@ -34,9 +37,11 @@ use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowTransition;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\ResubmissionAssignment;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\TransitionType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Services\TransitionSelector;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\AssignmentTarget;
 use Throwable;
 
 final readonly class WorkflowExecutionService
@@ -48,6 +53,7 @@ final readonly class WorkflowExecutionService
         private ActionHandlerRegistry $actionHandlers,
         private Clock $clock,
         private TransitionSelector $transitionSelector,
+        private AssigneeResolver $assigneeResolver,
     ) {}
 
     /**
@@ -197,6 +203,12 @@ final readonly class WorkflowExecutionService
                     true,
                 )) {
                     $token->cancel();
+                }
+            }
+
+            foreach ($state->taskAssignments() as $assignment) {
+                if ($assignment->isActive()) {
+                    $assignment->cancel();
                 }
             }
 
@@ -420,7 +432,7 @@ final readonly class WorkflowExecutionService
             }
 
             if ($node->type()->isHumanTask()) {
-                return $this->waitForHumanTask($state, $token, $nodeExecution);
+                return $this->waitForHumanTask($state, $token, $node, $nodeExecution);
             }
 
             if ($recoveredClaimId !== null) {
@@ -616,6 +628,8 @@ final readonly class WorkflowExecutionService
 
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
 
+        $this->closeAssignments($state, $nodeExecution, $completedBy);
+
         // Keep earlier output, such as a resubmission record, next to the decision.
         $nodeExecution->resume();
         $nodeExecution->complete([
@@ -663,6 +677,8 @@ final readonly class WorkflowExecutionService
         [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
 
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+
+        $this->closeAssignments($state, $nodeExecution, $returnedBy);
 
         $nodeExecution->returnForClarification([
             'returned_by' => $returnedBy,
@@ -722,14 +738,31 @@ final readonly class WorkflowExecutionService
             'resubmitted_at' => $this->timestamp(),
         ]);
 
+        $previousAssignee = $this->previousAssignee($state, $node);
+
         $state->instance()->resubmit();
 
-        return $this->save($this->recordEvent(
+        $state = $this->recordEvent(
             $state->withNodeExecution($nodeExecution),
             WorkflowEventType::HumanTaskResubmitted,
             actor: $resubmittedBy,
             nodeExecution: $nodeExecution,
-        ));
+        );
+
+        // Who receives the resubmitted task is configured on the node (ADR-064).
+        $state = match ($node->resubmissionAssignment()) {
+            ResubmissionAssignment::PreviousAssignee => $this->assign(
+                $state,
+                $nodeExecution,
+                [$previousAssignee],
+                'previous_assignee',
+                $previousAssignee,
+            ),
+            ResubmissionAssignment::NodeAssignment => $this->assignTargets($state, $nodeExecution, $node->assignees()),
+            ResubmissionAssignment::SpecificAssignee => $this->assignTargets($state, $nodeExecution, [$node->specificAssignee()]),
+        };
+
+        return $this->save($state);
     }
 
     /**
@@ -783,6 +816,7 @@ final readonly class WorkflowExecutionService
     private function waitForHumanTask(
         ExecutionState $state,
         ExecutionToken $token,
+        WorkflowNode $node,
         NodeExecution $nodeExecution,
     ): ExecutionState {
         $token->start();
@@ -791,11 +825,134 @@ final readonly class WorkflowExecutionService
         $token->wait();
         $state->instance()->wait();
 
-        return $this->save($this->recordEvent(
+        $state = $this->recordEvent(
             $state,
             WorkflowEventType::HumanTaskWaiting,
             nodeExecution: $nodeExecution,
-        ));
+        );
+
+        return $this->save(
+            $this->assignTargets($state, $nodeExecution, $node->assignees()),
+        );
+    }
+
+    /**
+     * Resolve targets to actors once and keep the result as a snapshot (ADR-021).
+     *
+     * The resolver is host code, so this runs outside any transaction.
+     *
+     * @param  list<AssignmentTarget>  $targets
+     */
+    private function assignTargets(
+        ExecutionState $state,
+        NodeExecution $nodeExecution,
+        array $targets,
+    ): ExecutionState {
+        foreach ($targets as $target) {
+            $state = $this->assign(
+                $state,
+                $nodeExecution,
+                $this->assigneeResolver->resolve($target, $state->instance()),
+                $target->type(),
+                $target->id(),
+            );
+        }
+
+        if ($state->activeAssignmentsFor($nodeExecution) === []) {
+            $state = $this->recordEvent(
+                $state,
+                WorkflowEventType::HumanTaskUnassigned,
+                nodeExecution: $nodeExecution,
+            );
+        }
+
+        return $state;
+    }
+
+    /**
+     * @param  list<string>  $assignees
+     */
+    private function assign(
+        ExecutionState $state,
+        NodeExecution $nodeExecution,
+        array $assignees,
+        string $targetType,
+        string $targetId,
+    ): ExecutionState {
+        foreach ($assignees as $assignee) {
+            // The same person may match several targets; keep the first.
+            $alreadyAssigned = array_any(
+                $state->activeAssignmentsFor($nodeExecution),
+                fn (TaskAssignment $assignment): bool => $assignment->assignee() === $assignee,
+            );
+
+            if ($alreadyAssigned) {
+                continue;
+            }
+
+            $state = $this->recordEvent(
+                $state->withTaskAssignment(TaskAssignment::create(
+                    id: $this->identifierGenerator->generate(),
+                    workflowInstanceId: $state->instance()->id(),
+                    nodeExecutionId: $nodeExecution->id(),
+                    assignee: $assignee,
+                    targetType: $targetType,
+                    targetId: $targetId,
+                    resolvedAt: $this->clock->now(),
+                )),
+                WorkflowEventType::HumanTaskAssigned,
+                [
+                    'assignee' => $assignee,
+                    'target_type' => $targetType,
+                    'target_id' => $targetId,
+                ],
+                nodeExecution: $nodeExecution,
+            );
+        }
+
+        return $state;
+    }
+
+    /**
+     * The deciding actor must hold an active assignment; the first decision
+     * wins, so the other assignments are cancelled (ADR-074).
+     */
+    private function closeAssignments(
+        ExecutionState $state,
+        NodeExecution $nodeExecution,
+        string $actor,
+    ): void {
+        $assignments = $state->activeAssignmentsFor($nodeExecution);
+
+        if (! array_any($assignments, fn (TaskAssignment $assignment): bool => $assignment->assignee() === $actor)) {
+            throw NotAssignedToTask::forActor($actor);
+        }
+
+        foreach ($assignments as $assignment) {
+            $assignment->assignee() === $actor
+                ? $assignment->complete()
+                : $assignment->cancel();
+        }
+    }
+
+    /**
+     * The actor who returned the task for clarification.
+     */
+    private function previousAssignee(ExecutionState $state, WorkflowNode $node): string
+    {
+        $returned = array_find(
+            array_reverse($state->nodeExecutions()),
+            fn (NodeExecution $execution): bool => $execution->workflowNodeId()->equals($node->id())
+                && $execution->status() === NodeExecutionStatus::Returned,
+        );
+
+        $returnedBy = $returned?->output()['returned_by'] ?? null;
+
+        if (! is_string($returnedBy)) {
+            throw new LogicException('The returned human task has no recorded actor.');
+        }
+
+        return $returnedBy;
     }
 
     private function rejectUnsupportedTransition(

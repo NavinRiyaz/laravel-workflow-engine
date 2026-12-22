@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities;
 
+use DomainException;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\ResubmissionAssignment;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\AssignmentTarget;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\WorkflowConfiguration;
 
@@ -76,6 +79,46 @@ final readonly class WorkflowNode
         }
 
         return $validOutcomes;
+    }
+
+    /**
+     * The targets a human task is assigned to (ADR-074).
+     *
+     * @return list<AssignmentTarget>
+     *
+     * @throws DomainException When the configuration is malformed.
+     */
+    public function assignees(): array
+    {
+        $assignees = $this->configuration()['assignees'] ?? [];
+
+        if (! is_array($assignees) || ! array_is_list($assignees)) {
+            throw new DomainException('Human task assignees must be a list.');
+        }
+
+        return array_map(AssignmentTarget::fromConfiguration(...), $assignees);
+    }
+
+    /**
+     * @throws DomainException When the policy is unknown.
+     */
+    public function resubmissionAssignment(): ResubmissionAssignment
+    {
+        $policy = $this->configuration()['resubmission_assignment']
+            ?? ResubmissionAssignment::PreviousAssignee->value;
+
+        return (is_string($policy) ? ResubmissionAssignment::tryFrom($policy) : null)
+            ?? throw new DomainException('A human task has an unknown resubmission assignment policy.');
+    }
+
+    /**
+     * @throws DomainException When the target is missing or malformed.
+     */
+    public function specificAssignee(): AssignmentTarget
+    {
+        return AssignmentTarget::fromConfiguration(
+            $this->configuration()['specific_assignee'] ?? null,
+        );
     }
 
     /**

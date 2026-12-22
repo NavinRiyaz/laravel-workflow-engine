@@ -94,10 +94,11 @@ it('drops all workflow tables in the correct order during rollback', function ()
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 9,
+        '--step' => 10,
     ]);
 
-    expect(Schema::hasTable('workflow_outbox'))->toBeFalse()
+    expect(Schema::hasTable('workflow_task_assignments'))->toBeFalse()
+        ->and(Schema::hasTable('workflow_outbox'))->toBeFalse()
         ->and(Schema::hasTable('workflow_history'))->toBeFalse()
         ->and(Schema::hasTable('workflow_transitions'))->toBeFalse()
         ->and(Schema::hasTable('workflow_nodes'))->toBeFalse()
@@ -298,10 +299,11 @@ it('drops custom-prefixed workflow tables during rollback', function (): void {
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 9,
+        '--step' => 10,
     ]);
 
-    expect(Schema::hasTable('iam_outbox'))->toBeFalse()
+    expect(Schema::hasTable('iam_task_assignments'))->toBeFalse()
+        ->and(Schema::hasTable('iam_outbox'))->toBeFalse()
         ->and(Schema::hasTable('iam_history'))->toBeFalse()
         ->and(Schema::hasTable('iam_transitions'))->toBeFalse()
         ->and(Schema::hasTable('iam_nodes'))->toBeFalse()
@@ -335,4 +337,22 @@ it('creates history and outbox tables with expected columns', function (): void 
             'last_error',
             'created_at',
         ]))->toBeTrue();
+});
+
+it('creates the task assignments table with expected columns', function (): void {
+    Artisan::call('migrate:fresh', ['--force' => true]);
+
+    expect(Schema::hasColumns('workflow_task_assignments', [
+        'id',
+        'public_id',
+        'workflow_instance_id',
+        'node_execution_id',
+        'assignee',
+        'target_type',
+        'target_id',
+        'status',
+        'resolved_at',
+        'created_at',
+        'updated_at',
+    ]))->toBeTrue();
 });

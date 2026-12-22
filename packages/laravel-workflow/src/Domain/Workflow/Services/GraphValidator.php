@@ -7,6 +7,7 @@ namespace NavinPrakash\LaravelWorkflow\Domain\Workflow\Services;
 use DomainException;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowTransition;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\ResubmissionAssignment;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\TransitionType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\GraphValidationResult;
 
@@ -94,6 +95,7 @@ final class GraphValidator
         );
 
         $this->validateHumanTaskOutcomes($version);
+        $this->validateHumanTaskAssignments($version);
         $this->validateRouting($version);
 
         return new GraphValidationResult(
@@ -314,6 +316,28 @@ final class GraphValidator
     /**
      * Each human-task outcome must select exactly one outgoing transition (ADR-068).
      */
+    /**
+     * Every human task must say who it is assigned to (ADR-074).
+     */
+    private function validateHumanTaskAssignments(WorkflowVersion $version): void
+    {
+        foreach ($version->nodes() as $node) {
+            if (! $node->type()->isHumanTask()) {
+                continue;
+            }
+
+            if ($node->assignees() === []) {
+                throw new DomainException(
+                    'A workflow human task must define at least one assignee.'
+                );
+            }
+
+            if ($node->resubmissionAssignment() === ResubmissionAssignment::SpecificAssignee) {
+                $node->specificAssignee();
+            }
+        }
+    }
+
     private function validateHumanTaskOutcomes(WorkflowVersion $version): void
     {
         foreach ($version->nodes() as $node) {

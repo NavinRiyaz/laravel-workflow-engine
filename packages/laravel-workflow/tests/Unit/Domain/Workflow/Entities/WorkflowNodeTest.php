@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\ResubmissionAssignment;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 
 function createWorkflowNodeId(): PublicId
@@ -135,4 +136,35 @@ it('returns the configured human-task outcomes', function (array $configuration,
     'missing' => [[], []],
     'not a list' => [['outcomes' => ['a' => 'approved']], []],
     'contains a non-string' => [['outcomes' => ['approved', 1]], []],
+]);
+
+it('reads its assignment configuration', function (): void {
+    $node = new WorkflowNode(createWorkflowNodeId(), NodeType::humanTask(), [
+        'assignees' => [['type' => 'role', 'id' => 'clerk'], ['type' => 'user', 'id' => 'user:42']],
+        'resubmission_assignment' => 'specific_assignee',
+        'specific_assignee' => ['type' => 'user', 'id' => 'director:1'],
+    ]);
+
+    expect(array_map(fn ($target): string => $target->type().':'.$target->id(), $node->assignees()))
+        ->toBe(['role:clerk', 'user:user:42'])
+        ->and($node->resubmissionAssignment())->toBe(ResubmissionAssignment::SpecificAssignee)
+        ->and($node->specificAssignee()->id())->toBe('director:1');
+});
+
+it('resubmits to the previous assignee by default', function (): void {
+    $node = new WorkflowNode(createWorkflowNodeId(), NodeType::humanTask(), []);
+
+    expect($node->assignees())->toBe([])
+        ->and($node->resubmissionAssignment())->toBe(ResubmissionAssignment::PreviousAssignee);
+});
+
+it('rejects malformed assignment configuration', function (array $configuration, string $method, string $message): void {
+    $node = new WorkflowNode(createWorkflowNodeId(), NodeType::humanTask(), $configuration);
+
+    expect(fn () => $node->{$method}())->toThrow(DomainException::class, $message);
+})->with([
+    'assignees not a list' => [['assignees' => ['type' => 'role', 'id' => 'clerk']], 'assignees', 'Human task assignees must be a list.'],
+    'malformed assignee' => [['assignees' => [['type' => 'role']]], 'assignees', 'An assignment target must contain a type and an id.'],
+    'unknown policy' => [['resubmission_assignment' => 'anyone'], 'resubmissionAssignment', 'A human task has an unknown resubmission assignment policy.'],
+    'missing specific assignee' => [[], 'specificAssignee', 'An assignment target must contain a type and an id.'],
 ]);

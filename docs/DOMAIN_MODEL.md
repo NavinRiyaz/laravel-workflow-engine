@@ -420,6 +420,10 @@ Invariants:
 - Assignment snapshots must not be silently rewritten.
 - Reviewer identity and delegated actor identity must remain distinguishable.
 
+Implementation note (ADR-074): until review stages exist, the first version
+is the `TaskAssignment` entity, owned by the human-task node execution it
+was resolved for.
+
 ### 4.12 ApprovalDecision
 
 **Classification:** Entity owned by ReviewStage.

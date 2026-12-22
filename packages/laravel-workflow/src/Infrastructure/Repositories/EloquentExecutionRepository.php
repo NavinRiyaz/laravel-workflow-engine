@@ -15,8 +15,10 @@ use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionTokenOwnershipE
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\TaskAssignment;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\TaskAssignmentStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowInstanceStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Events\WorkflowEvent;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\ValueObjects\ExecutionContext;
@@ -26,6 +28,7 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\ExecutionTokenModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\NodeExecutionModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\OutboxMessageModel;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\TaskAssignmentModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowHistoryModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowInstanceModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowNodeModel;
@@ -97,6 +100,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 );
             }
 
+            $this->persistTaskAssignments($state->taskAssignments(), $instance);
             $this->persistEvents($state->pendingEvents(), $instance);
         });
 
@@ -142,6 +146,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
 
         $nodeIds = $this->nodeIdMap((int) $version->getKey());
         $nodeExecutions = [];
+        $nodeExecutionPublicIds = [];
 
         /** @var array<int, string> $transitionPublicIds */
         $transitionPublicIds = WorkflowTransitionModel::query()
@@ -159,6 +164,8 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 (int) $nodeExecutionModel->workflow_node_id,
                 $nodeIds,
             );
+
+            $nodeExecutionPublicIds[$nodeExecutionModel->id] = (string) $nodeExecutionModel->public_id;
 
             $nodeExecutions[] = NodeExecution::reconstitute(
                 id: PublicId::fromString((string) $nodeExecutionModel->public_id),
@@ -253,11 +260,37 @@ final class EloquentExecutionRepository implements ExecutionRepository
             );
         }
 
+        $taskAssignments = [];
+
+        foreach (
+            TaskAssignmentModel::query()
+                ->where('workflow_instance_id', $instance->getKey())
+                ->orderBy('id')
+                ->get() as $assignmentModel
+        ) {
+            $taskAssignments[] = TaskAssignment::reconstitute(
+                id: PublicId::fromString($assignmentModel->public_id),
+                workflowInstanceId: $workflowInstance->id(),
+                nodeExecutionId: PublicId::fromString(
+                    $nodeExecutionPublicIds[$assignmentModel->node_execution_id]
+                        ?? throw new LogicException(
+                            'A task assignment references a node execution of another workflow instance.'
+                        ),
+                ),
+                assignee: $assignmentModel->assignee,
+                targetType: $assignmentModel->target_type,
+                targetId: $assignmentModel->target_id,
+                resolvedAt: DateTimeImmutable::createFromInterface($assignmentModel->resolved_at),
+                status: TaskAssignmentStatus::from($assignmentModel->status),
+            );
+        }
+
         return new ExecutionState(
             instance: $workflowInstance,
             nodeExecutions: $nodeExecutions,
             executionTokens: $executionTokens,
             revision: (int) $instance->execution_revision,
+            taskAssignments: $taskAssignments,
         );
     }
 
@@ -340,6 +373,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 );
             }
 
+            $this->persistTaskAssignments($state->taskAssignments(), $instance);
             $this->persistEvents($state->pendingEvents(), $instance);
 
             $instance->update([
@@ -488,6 +522,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 );
             }
 
+            $this->persistTaskAssignments($state->taskAssignments(), $instance);
             $this->persistEvents($state->pendingEvents(), $instance);
 
             $instance->update([
@@ -968,6 +1003,50 @@ final class EloquentExecutionRepository implements ExecutionRepository
             ?? throw new LogicException(
                 'The recovered workflow execution could not be reconstituted.'
             );
+    }
+
+    /**
+     * Insert new assignments and update the status of existing ones.
+     *
+     * @param  list<TaskAssignment>  $assignments
+     */
+    private function persistTaskAssignments(array $assignments, WorkflowInstanceModel $instance): void
+    {
+        foreach ($assignments as $assignment) {
+            $model = TaskAssignmentModel::query()
+                ->where('public_id', $assignment->id()->toString())
+                ->first();
+
+            if ($model !== null) {
+                if ($model->workflow_instance_id !== (int) $instance->getKey()) {
+                    throw new LogicException(
+                        'An existing task assignment cannot be moved to another workflow instance.'
+                    );
+                }
+
+                if ($model->status !== $assignment->status()->value) {
+                    $model->update(['status' => $assignment->status()->value]);
+                }
+
+                continue;
+            }
+
+            TaskAssignmentModel::query()->create([
+                'public_id' => $assignment->id()->toString(),
+                'workflow_instance_id' => $instance->getKey(),
+                'node_execution_id' => NodeExecutionModel::query()
+                    ->where('workflow_instance_id', $instance->getKey())
+                    ->where('public_id', $assignment->nodeExecutionId()->toString())
+                    ->value('id') ?? throw new LogicException(
+                        'A task assignment references an unknown node execution.'
+                    ),
+                'assignee' => $assignment->assignee(),
+                'target_type' => $assignment->targetType(),
+                'target_id' => $assignment->targetId(),
+                'status' => $assignment->status()->value,
+                'resolved_at' => $assignment->resolvedAt(),
+            ]);
+        }
     }
 
     /**
