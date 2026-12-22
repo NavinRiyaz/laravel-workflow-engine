@@ -35,7 +35,7 @@ A decision may be superseded through a new documented decision. Historical decis
 
 ### ADR-001 — Monorepo architecture
 
-**Status:** Accepted
+**Status:** Accepted; layout amended by ADR-076
 
 Use a monorepo containing independently maintainable packages and demonstration applications.
 
@@ -1108,6 +1108,28 @@ The following rules apply:
    `(assignee, status, id)`.
 5. The host decides whose inbox a user may read; public IDs are not
    authorization credentials.
+
+### ADR-076 — Laravel package at the repository root
+
+**Status:** Accepted
+
+Amends the layout of ADR-001.
+
+Composer and Packagist read only the `composer.json` at a repository's
+root, so the Laravel package moves from `packages/laravel-workflow/` to the
+repository root. The root `composer.json` is the package's own, with the
+development tools in `require-dev`.
+
+The following rules apply:
+
+1. The repository remains a monorepo: future npm packages (the React editor
+   and runtime components) live under `packages/`, and npm publishes them
+   from there.
+2. Files that only serve development (`tests/`, `docs/`, `.github/`, tool
+   configuration, `composer.lock`) are marked `export-ignore`, so a host
+   downloads only the runtime code.
+3. Whether Blade integration ships inside the core package or as a separate
+   Composer package is decided when it is built.
 
 ## 12. Decisions requiring future review
 

@@ -11,6 +11,11 @@ may contain breaking changes.
 
 - README with installation, configuration and a complete example.
 
+### Changed
+
+- The package now lives at the repository root, so it can be installed
+  with `composer require` (ADR-076).
+
 ### Fixed
 
 - Declare the `illuminate/console` dependency used by

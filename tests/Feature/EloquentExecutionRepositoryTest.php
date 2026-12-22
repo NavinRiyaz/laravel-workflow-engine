@@ -591,7 +591,7 @@ it('allows only one independent worker to claim a token concurrently', function 
     $instanceId = $ready->instance()->id()->toString();
     $tokenId = $ready->executionTokens()[0]->id()->toString();
 
-    $projectRoot = dirname(__DIR__, 4);
+    $projectRoot = dirname(__DIR__, 2);
     $directory = sys_get_temp_dir()
         .'/laravel-workflow-claim-'
         .Str::uuid7();
@@ -629,8 +629,8 @@ it('allows only one independent worker to claim a token concurrently', function 
                 PHP_BINARY,
                 $projectRoot.'/vendor/bin/pest',
                 '--configuration='.$projectRoot
-                .'/packages/laravel-workflow/phpunit.xml',
-                '--test-directory=packages/laravel-workflow/tests',
+                .'/phpunit.xml',
+                '--test-directory=tests',
                 '--filter=executes.*concurrent.*token.*claim.*worker',
             ];
 
@@ -879,7 +879,7 @@ it('rejects a stale worker result when cancellation commits first', function ():
 
     $instanceId = $claimed->instance()->id()->toString();
 
-    $projectRoot = dirname(__DIR__, 4);
+    $projectRoot = dirname(__DIR__, 2);
     $directory = sys_get_temp_dir()
         .'/laravel-workflow-cancellation-'
         .Str::uuid7();
@@ -913,8 +913,8 @@ it('rejects a stale worker result when cancellation commits first', function ():
             PHP_BINARY,
             $projectRoot.'/vendor/bin/pest',
             '--configuration='.$projectRoot
-            .'/packages/laravel-workflow/phpunit.xml',
-            '--test-directory=packages/laravel-workflow/tests',
+            .'/phpunit.xml',
+            '--test-directory=tests',
             '--filter=executes.*stale.*worker.*result.*after.*cancellation',
         ];
 
@@ -1076,7 +1076,7 @@ it('cancels the latest workflow state when the worker commits first', function (
 
     $instanceId = $claimed->instance()->id()->toString();
 
-    $projectRoot = dirname(__DIR__, 4);
+    $projectRoot = dirname(__DIR__, 2);
     $directory = sys_get_temp_dir()
         .'/laravel-workflow-worker-first-'
         .Str::uuid7();
@@ -1110,8 +1110,8 @@ it('cancels the latest workflow state when the worker commits first', function (
             PHP_BINARY,
             $projectRoot.'/vendor/bin/pest',
             '--configuration='.$projectRoot
-            .'/packages/laravel-workflow/phpunit.xml',
-            '--test-directory=packages/laravel-workflow/tests',
+            .'/phpunit.xml',
+            '--test-directory=tests',
             '--filter=executes.*stale.*worker.*result.*after.*cancellation',
         ];
 

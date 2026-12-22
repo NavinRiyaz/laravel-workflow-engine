@@ -1,27 +1,29 @@
 {
-    "name": "navinprakash/laravel-workflow-engine-workspace",
-    "description": "Development workspace for the Laravel Workflow Engine.",
-    "type": "project",
+    "name": "navinprakash/laravel-workflow-engine",
+    "description": "A versioned, graph-based workflow engine for Laravel applications.",
+    "type": "library",
     "license": "MIT",
-    "repositories": [
+    "authors": [
         {
-            "type": "path",
-            "url": "packages/laravel-workflow",
-            "options": {
-                "symlink": true
-            }
+            "name": "Navin Riyaz",
+            "email": "navinprakashronaldo@gmail.com"
         }
     ],
+    "keywords": [
+        "laravel",
+        "workflow",
+        "workflow-engine",
+        "approval",
+        "business-process",
+        "state-machine",
+        "automation"
+    ],
     "require": {
-        "navinprakash/laravel-workflow-engine": "dev-main"
-    },
-    "minimum-stability": "dev",
-    "prefer-stable": true,
-    "config": {
-        "sort-packages": true,
-        "allow-plugins": {
-            "pestphp/pest-plugin": true
-        }
+        "php": "^8.5",
+        "illuminate/console": "^12.0 || ^13.0",
+        "illuminate/database": "^12.0 || ^13.0",
+        "illuminate/support": "^12.0 || ^13.0",
+        "symfony/uid": "^7.4 || ^8.0"
     },
     "require-dev": {
         "larastan/larastan": "^3.15",
@@ -29,15 +31,33 @@
         "orchestra/testbench": "^10.12 || ^11.3",
         "pestphp/pest": "^5.0"
     },
+    "autoload": {
+        "psr-4": {
+            "NavinPrakash\\LaravelWorkflow\\": "src/"
+        }
+    },
     "autoload-dev": {
         "psr-4": {
-            "NavinPrakash\\LaravelWorkflow\\Tests\\": "packages/laravel-workflow/tests/"
+            "NavinPrakash\\LaravelWorkflow\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "NavinPrakash\\LaravelWorkflow\\LaravelWorkflowServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
         }
     },
     "scripts": {
-        "test": "pest --configuration=packages/laravel-workflow/phpunit.xml --test-directory=packages/laravel-workflow/tests",
-        "format": "pint packages/laravel-workflow/src packages/laravel-workflow/tests packages/laravel-workflow/database packages/laravel-workflow/config",
-        "format:check": "pint --test packages/laravel-workflow/src packages/laravel-workflow/tests packages/laravel-workflow/database packages/laravel-workflow/config",
+        "test": "pest",
+        "format": "pint src tests database config",
+        "format:check": "pint --test src tests database config",
         "analyse": "phpstan analyse --configuration=phpstan.neon.dist --no-progress --memory-limit=1G"
     }
 }

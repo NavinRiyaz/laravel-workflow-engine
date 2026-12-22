@@ -92,10 +92,11 @@ The React and Blade integrations communicate with the same backend application s
 ## 4. Package boundaries
 
 The repository follows a monorepo structure with independently maintainable package boundaries.
+The Laravel package lives at the repository root, so Composer can install it (ADR-076).
 
 ```text
+src/ config/ database/ tests/     Laravel core package
 packages/
-    laravel-workflow/
     workflow-editor-react/
     workflow-react/
     workflow-blade/
@@ -112,7 +113,7 @@ examples/
 
 ### 4.1 Laravel core package
 
-`packages/laravel-workflow/`
+Repository root (ADR-076).
 
 Responsibilities:
 
