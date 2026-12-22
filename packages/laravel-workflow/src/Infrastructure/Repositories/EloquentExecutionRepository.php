@@ -18,12 +18,15 @@ use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowInstanceStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Events\WorkflowEvent;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\ValueObjects\ExecutionContext;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\ValueObjects\ExecutionLease;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\ExecutionTokenModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\NodeExecutionModel;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\OutboxMessageModel;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowHistoryModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowInstanceModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowNodeModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowTransitionModel;
@@ -93,6 +96,8 @@ final class EloquentExecutionRepository implements ExecutionRepository
                     $nodeIds,
                 );
             }
+
+            $this->persistEvents($state->pendingEvents(), $instance);
         });
 
         return $this->findById($state->instance()->id())
@@ -335,6 +340,8 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 );
             }
 
+            $this->persistEvents($state->pendingEvents(), $instance);
+
             $instance->update([
                 'execution_revision' => $expectedRevision + 1,
             ]);
@@ -480,6 +487,8 @@ final class EloquentExecutionRepository implements ExecutionRepository
                     $nodeIds,
                 );
             }
+
+            $this->persistEvents($state->pendingEvents(), $instance);
 
             $instance->update([
                 'execution_revision' => $expectedRevision + 1,
@@ -744,6 +753,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
         DateTimeImmutable $now,
         int $leaseDurationSeconds,
         int $maxAttempts,
+        ?WorkflowEvent $attemptsExceededEvent = null,
     ): ExecutionState {
         $instanceId = $state->instance()->id();
 
@@ -767,6 +777,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
             $now,
             $leaseDurationSeconds,
             $maxAttempts,
+            $attemptsExceededEvent,
         ): bool {
             // 1. Lock workflow instance first.
             $instance = WorkflowInstanceModel::query()
@@ -908,6 +919,10 @@ final class EloquentExecutionRepository implements ExecutionRepository
                     'execution_revision' => $state->revision() + 1,
                 ]);
 
+                if ($attemptsExceededEvent !== null) {
+                    $this->persistEvents([$attemptsExceededEvent], $instance);
+                }
+
                 return true;
             }
 
@@ -953,6 +968,58 @@ final class EloquentExecutionRepository implements ExecutionRepository
             ?? throw new LogicException(
                 'The recovered workflow execution could not be reconstituted.'
             );
+    }
+
+    /**
+     * Write events to history and the outbox inside the caller's transaction (ADR-066).
+     *
+     * @param  list<WorkflowEvent>  $events
+     */
+    private function persistEvents(array $events, WorkflowInstanceModel $instance): void
+    {
+        foreach ($events as $event) {
+            if (! $event->workflowInstanceId()->equals(PublicId::fromString((string) $instance->public_id))) {
+                throw new LogicException(
+                    'A workflow event belongs to a different workflow instance.'
+                );
+            }
+
+            $nodeExecutionId = null;
+
+            if ($event->nodeExecutionId() !== null) {
+                $nodeExecutionId = NodeExecutionModel::query()
+                    ->where('workflow_instance_id', $instance->getKey())
+                    ->where('public_id', $event->nodeExecutionId()->toString())
+                    ->value('id') ?? throw new LogicException(
+                        'A workflow event references an unknown node execution.'
+                    );
+            }
+
+            WorkflowHistoryModel::query()->create([
+                'public_id' => $event->id()->toString(),
+                'workflow_instance_id' => $instance->getKey(),
+                'node_execution_id' => $nodeExecutionId,
+                'event_type' => $event->type()->value,
+                'actor' => $event->actor(),
+                'data' => $event->data(),
+                'occurred_at' => $event->occurredAt(),
+            ]);
+
+            OutboxMessageModel::query()->create([
+                'public_id' => $event->id()->toString(),
+                'event_type' => $event->type()->value,
+                'payload' => [
+                    'event_id' => $event->id()->toString(),
+                    'event_type' => $event->type()->value,
+                    'workflow_instance_id' => $event->workflowInstanceId()->toString(),
+                    'node_execution_id' => $event->nodeExecutionId()?->toString(),
+                    'actor' => $event->actor(),
+                    'data' => $event->data(),
+                    'occurred_at' => $event->occurredAt()->format(DATE_ATOM),
+                ],
+                'occurred_at' => $event->occurredAt(),
+            ]);
+        }
     }
 
     /**

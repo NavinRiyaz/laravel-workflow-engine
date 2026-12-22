@@ -30,7 +30,9 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\Services\GraphValidator;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\ExecutionTokenModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\NodeExecutionModel;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\OutboxMessageModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowDefinitionModel;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowHistoryModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowInstanceModel;
 
 beforeEach(function (): void {
@@ -2366,4 +2368,154 @@ it('fails the workflow when a conditional loop reaches its limit', function (): 
 
     expect($state->instance()->status())->toBe(WorkflowInstanceStatus::Failed)
         ->and($verifications)->toHaveCount(3);
+});
+
+/**
+ * @return list<WorkflowHistoryModel>
+ */
+function historyOf(PublicId $instanceId): array
+{
+    $instance = WorkflowInstanceModel::query()->where('public_id', $instanceId->toString())->sole();
+
+    return WorkflowHistoryModel::query()
+        ->where('workflow_instance_id', $instance->id)
+        ->orderBy('id')
+        ->get()
+        ->all();
+}
+
+it('records the full lifecycle of a workflow in history and the outbox', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+
+    app(WorkflowExecutionService::class)->completeHumanTask($instanceId, 'approved', 'clerk:1');
+
+    $history = historyOf($instanceId);
+
+    expect(array_map(fn (WorkflowHistoryModel $event): string => $event->event_type, $history))->toBe([
+        'workflow.started',
+        'transition.followed',
+        'human_task.waiting',
+        'human_task.completed',
+        'transition.followed',
+        'workflow.completed',
+    ])
+        ->and($history[0]->data)->toMatchArray(['subject_type' => 'application', 'subject_id' => '7001'])
+        ->and($history[3]->actor)->toBe('clerk:1')
+        ->and($history[3]->data)->toBe(['outcome' => 'approved'])
+        ->and($history[4]->data['to_node_id'])->toBe($workflow['approvedEndId']->toString())
+        ->and(OutboxMessageModel::query()->orderBy('id')->pluck('public_id')->all())
+        ->toBe(array_map(fn (WorkflowHistoryModel $event): string => $event->public_id, $history));
+});
+
+it('records the conditions evaluated to choose a transition', function (): void {
+    $workflow = publishConditionalRoutingWorkflow();
+    $service = app(WorkflowExecutionService::class);
+
+    $state = $service->start(
+        workflowVersionId: $workflow['versionId'],
+        subjectType: 'application',
+        subjectId: '8002',
+        context: ['project' => ['cost' => 100000]],
+    );
+
+    $service->run($state->instance()->id());
+
+    $routing = array_values(array_filter(
+        historyOf($state->instance()->id()),
+        fn (WorkflowHistoryModel $event): bool => $event->event_type === 'transition.followed'
+            && $event->data['evaluated_conditions'] !== [],
+    ));
+
+    expect($routing)->toHaveCount(1)
+        ->and(array_values($routing[0]->data['evaluated_conditions']))->toBe([false])
+        ->and($routing[0]->data['to_node_id'])->toBe($workflow['standardEndId']->toString());
+});
+
+it('records each return and resubmission', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+    $service = app(WorkflowExecutionService::class);
+
+    $service->returnForClarification($instanceId, 'clerk:1', 'The site plan is missing.');
+    $state = $service->resubmit($instanceId, 'applicant:9');
+
+    $events = array_values(array_filter(
+        historyOf($instanceId),
+        fn (WorkflowHistoryModel $event): bool => str_starts_with($event->event_type, 'human_task.re'),
+    ));
+
+    $resubmittedExecution = NodeExecutionModel::query()
+        ->where('public_id', $state->nodeExecutions()[2]->id()->toString())
+        ->sole();
+
+    expect($events)->toHaveCount(2)
+        ->and($events[0]->event_type)->toBe('human_task.returned')
+        ->and($events[0]->actor)->toBe('clerk:1')
+        ->and($events[0]->data)->toBe(['reason' => 'The site plan is missing.'])
+        ->and($events[1]->event_type)->toBe('human_task.resubmitted')
+        ->and($events[1]->actor)->toBe('applicant:9')
+        ->and($events[1]->node_execution_id)->toBe($resubmittedExecution->id);
+});
+
+it('records a cancellation with its actor and reason', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+
+    app(WorkflowExecutionService::class)->cancel($instanceId, 'admin:1', 'Duplicate application.');
+
+    $last = array_last(historyOf($instanceId));
+
+    expect($last->event_type)->toBe('workflow.cancelled')
+        ->and($last->actor)->toBe('admin:1')
+        ->and($last->data)->toBe(['reason' => 'Duplicate application.']);
+});
+
+it('records a failed action with its exception class but not its message', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $actionId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($actionId, NodeType::action(), ['action' => 'tests.check_passport']));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+    $version->addTransition(new WorkflowTransition(PublicId::fromString((string) Str::uuid7()), $startId, $actionId, TransitionType::Exclusive, []));
+    $version->addTransition(new WorkflowTransition(PublicId::fromString((string) Str::uuid7()), $actionId, $endId, TransitionType::Exclusive, []));
+
+    $repository = app(WorkflowVersionRepository::class);
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    app(ActionHandlerRegistry::class)->register('tests.check_passport', new class implements ActionHandler
+    {
+        public function handle(ExecutionInput $input): ExecutionResult
+        {
+            throw new RuntimeException('Applicant passport number P1234567');
+        }
+    });
+
+    $service = app(WorkflowExecutionService::class);
+    $state = $service->start($versionId, 'application', '8003');
+
+    expect(fn () => $service->run($state->instance()->id()))->toThrow(RuntimeException::class);
+
+    $last = array_last(historyOf($state->instance()->id()));
+    $outbox = OutboxMessageModel::query()->orderByDesc('id')->first();
+
+    expect($last->event_type)->toBe('workflow.failed')
+        ->and($last->data)->toBe([
+            'reason' => 'The action handler failed.',
+            'exception' => RuntimeException::class,
+        ])
+        ->and(json_encode($last->data))->not->toContain('P1234567')
+        ->and(json_encode($outbox?->payload))->not->toContain('P1234567');
 });

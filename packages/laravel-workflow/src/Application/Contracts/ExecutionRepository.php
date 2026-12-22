@@ -6,6 +6,7 @@ namespace NavinPrakash\LaravelWorkflow\Application\Contracts;
 
 use DateTimeImmutable;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionState;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Events\WorkflowEvent;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 
 interface ExecutionRepository
@@ -58,6 +59,9 @@ interface ExecutionRepository
 
     /**
      * Atomically recover an expired execution token.
+     *
+     * When the token has no attempts left the workflow fails instead, and
+     * $attemptsExceededEvent is recorded with that failure.
      */
     public function recoverToken(
         ExecutionState $state,
@@ -66,6 +70,7 @@ interface ExecutionRepository
         DateTimeImmutable $now,
         int $leaseDurationSeconds,
         int $maxAttempts,
+        ?WorkflowEvent $attemptsExceededEvent = null,
     ): ExecutionState;
 
     /**

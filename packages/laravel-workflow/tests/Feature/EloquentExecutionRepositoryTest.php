@@ -14,11 +14,15 @@ use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowEventType;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowInstanceStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Events\WorkflowEvent;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\ExecutionTokenModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\NodeExecutionModel;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\OutboxMessageModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowDefinitionModel;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowHistoryModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowInstanceModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowNodeModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowVersionModel;
@@ -1276,3 +1280,118 @@ it('cancels the latest workflow state when the worker commits first', function (
         rmdir($directory);
     }
 });
+
+function makeWorkflowEvent(
+    PublicId $instanceId,
+    WorkflowEventType $type,
+    ?PublicId $nodeExecutionId = null,
+): WorkflowEvent {
+    return new WorkflowEvent(
+        id: PublicId::fromString((string) Str::uuid7()),
+        workflowInstanceId: $instanceId,
+        type: $type,
+        occurredAt: new DateTimeImmutable('2026-12-22T12:00:00+05:30'),
+        data: ['reason' => 'test'],
+        actor: 'user:1',
+        nodeExecutionId: $nodeExecutionId,
+    );
+}
+
+it('writes pending events to history and the outbox with the state change', function (): void {
+    $state = makeExecutionState($this->workflowVersionId, $this->startNodeId);
+    $event = makeWorkflowEvent(
+        $state->instance()->id(),
+        WorkflowEventType::WorkflowStarted,
+        $state->nodeExecutions()[0]->id(),
+    );
+
+    $created = $this->repository->create($state->withEvent($event));
+
+    $history = WorkflowHistoryModel::query()->sole();
+    $outbox = OutboxMessageModel::query()->sole();
+
+    expect($created->pendingEvents())->toBe([])
+        ->and($this->repository->findById($created->instance()->id())?->pendingEvents())->toBe([])
+        ->and($history->public_id)->toBe($event->id()->toString())
+        ->and($history->event_type)->toBe('workflow.started')
+        ->and($history->actor)->toBe('user:1')
+        ->and($history->data)->toBe(['reason' => 'test'])
+        ->and($history->node_execution_id)->toBe(NodeExecutionModel::query()->sole()->id)
+        ->and($history->occurred_at->format(DATE_ATOM))->toBe('2026-12-22T06:30:00+00:00')
+        ->and($outbox->public_id)->toBe($event->id()->toString())
+        ->and($outbox->dispatched_at)->toBeNull()
+        ->and($outbox->attempts)->toBe(0)
+        ->and($outbox->payload)->toMatchArray([
+            'event_id' => $event->id()->toString(),
+            'event_type' => 'workflow.started',
+            'workflow_instance_id' => $state->instance()->id()->toString(),
+            'node_execution_id' => $state->nodeExecutions()[0]->id()->toString(),
+            'actor' => 'user:1',
+            'data' => ['reason' => 'test'],
+            'occurred_at' => '2026-12-22T06:30:00+00:00',
+        ]);
+});
+
+it('rolls back the state change when its events cannot be written', function (): void {
+    $created = $this->repository->create(
+        makeExecutionState($this->workflowVersionId, $this->startNodeId)
+    );
+
+    $created->instance()->start();
+
+    $event = makeWorkflowEvent(
+        $created->instance()->id(),
+        WorkflowEventType::WorkflowStarted,
+        PublicId::fromString((string) Str::uuid7()),
+    );
+
+    expect(fn () => $this->repository->save($created->withEvent($event), 0))
+        ->toThrow(LogicException::class, 'A workflow event references an unknown node execution.');
+
+    $persisted = $this->repository->findById($created->instance()->id());
+
+    expect($persisted?->instance()->status())->toBe(WorkflowInstanceStatus::Pending)
+        ->and($persisted?->revision())->toBe(0)
+        ->and(WorkflowHistoryModel::query()->count())->toBe(0)
+        ->and(OutboxMessageModel::query()->count())->toBe(0);
+});
+
+it('records the failure event only when recovery attempts are exhausted', function (int $maxAttempts, int $expectedEvents): void {
+    $created = $this->repository->create(
+        makeExecutionState($this->workflowVersionId, $this->startNodeId)
+    );
+
+    $claimedAt = new DateTimeImmutable('2026-11-26T10:00:00+00:00');
+
+    $created->instance()->start();
+    $created->nodeExecutions()[0]->start();
+
+    $token = $created->executionTokens()[0];
+    $token->ready();
+    $token->claim(PublicId::fromString((string) Str::uuid7()), $claimedAt, 60);
+
+    $claimed = $this->repository->save($created, 0);
+
+    try {
+        $this->repository->recoverToken(
+            state: $claimed,
+            tokenId: $token->id(),
+            newClaimId: PublicId::fromString((string) Str::uuid7()),
+            now: $claimedAt->modify('+61 seconds'),
+            leaseDurationSeconds: 60,
+            maxAttempts: $maxAttempts,
+            attemptsExceededEvent: makeWorkflowEvent(
+                $claimed->instance()->id(),
+                WorkflowEventType::WorkflowFailed,
+            ),
+        );
+    } catch (ExecutionAttemptsExceededException) {
+        // Expected when no attempts are left.
+    }
+
+    expect(WorkflowHistoryModel::query()->where('event_type', 'workflow.failed')->count())
+        ->toBe($expectedEvents);
+})->with([
+    'attempts exhausted' => [1, 1],
+    'attempts remaining' => [3, 0],
+]);

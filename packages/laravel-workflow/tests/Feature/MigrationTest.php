@@ -94,10 +94,12 @@ it('drops all workflow tables in the correct order during rollback', function ()
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 8,
+        '--step' => 9,
     ]);
 
-    expect(Schema::hasTable('workflow_transitions'))->toBeFalse()
+    expect(Schema::hasTable('workflow_outbox'))->toBeFalse()
+        ->and(Schema::hasTable('workflow_history'))->toBeFalse()
+        ->and(Schema::hasTable('workflow_transitions'))->toBeFalse()
         ->and(Schema::hasTable('workflow_nodes'))->toBeFalse()
         ->and(Schema::hasTable('workflow_versions'))->toBeFalse()
         ->and(Schema::hasTable('workflow_definitions'))->toBeFalse();
@@ -296,11 +298,40 @@ it('drops custom-prefixed workflow tables during rollback', function (): void {
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 8,
+        '--step' => 9,
     ]);
 
-    expect(Schema::hasTable('iam_transitions'))->toBeFalse()
+    expect(Schema::hasTable('iam_outbox'))->toBeFalse()
+        ->and(Schema::hasTable('iam_history'))->toBeFalse()
+        ->and(Schema::hasTable('iam_transitions'))->toBeFalse()
         ->and(Schema::hasTable('iam_nodes'))->toBeFalse()
         ->and(Schema::hasTable('iam_versions'))->toBeFalse()
         ->and(Schema::hasTable('iam_definitions'))->toBeFalse();
+});
+
+it('creates history and outbox tables with expected columns', function (): void {
+    Artisan::call('migrate:fresh', ['--force' => true]);
+
+    expect(Schema::hasColumns('workflow_history', [
+        'id',
+        'public_id',
+        'workflow_instance_id',
+        'node_execution_id',
+        'event_type',
+        'actor',
+        'data',
+        'occurred_at',
+        'created_at',
+    ]))->toBeTrue()
+        ->and(Schema::hasColumns('workflow_outbox', [
+            'id',
+            'public_id',
+            'event_type',
+            'payload',
+            'occurred_at',
+            'dispatched_at',
+            'attempts',
+            'last_error',
+            'created_at',
+        ]))->toBeTrue();
 });

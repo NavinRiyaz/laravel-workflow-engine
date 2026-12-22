@@ -995,6 +995,34 @@ The following rules apply:
 7. Every pass creates new node executions and earlier passes are preserved
    (ADR-012).
 
+### ADR-072 — Workflow event recording v1
+
+**Status:** Accepted
+
+Implements the recording half of ADR-034, ADR-035 and ADR-066 for workflow
+instances.
+
+The following rules apply:
+
+1. Every workflow event is written once to the append-only history table
+   and once to the outbox table, with the same public ID, in the same
+   transaction as the state change that caused it.
+2. The first recorded events are `workflow.started`, `workflow.completed`,
+   `workflow.failed`, `workflow.cancelled`, `human_task.waiting`,
+   `human_task.completed`, `human_task.returned`, `human_task.resubmitted`
+   and `transition.followed`. Event type values are stable identifiers and
+   are never renamed.
+3. `transition.followed` records the transition taken and the result of
+   every condition evaluated to choose it (ADR-067).
+4. Each return and resubmission is recorded as its own event with its
+   actor (ADR-024).
+5. When an action handler fails, only the exception class is recorded, not
+   its message, because messages may contain personal data and history is
+   permanent.
+6. Events for assignment, version publication and instance migration
+   (ARCHITECTURE §15) are added with those features.
+7. Delivery from the outbox after commit is a separate step.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

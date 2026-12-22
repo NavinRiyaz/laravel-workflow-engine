@@ -26,7 +26,9 @@ use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowEventType;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowInstanceStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Events\WorkflowEvent;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\ValueObjects\ExecutionContext;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
@@ -107,12 +109,18 @@ final readonly class WorkflowExecutionService
             initialWorkflowNodeId: $startNode->id(),
         );
 
+        $state = new ExecutionState(
+            instance: $instance,
+            nodeExecutions: [$execution],
+            executionTokens: [$token],
+        );
+
         return $this->executionRepository->create(
-            new ExecutionState(
-                instance: $instance,
-                nodeExecutions: [$execution],
-                executionTokens: [$token],
-            ),
+            $this->recordEvent($state, WorkflowEventType::WorkflowStarted, [
+                'workflow_version_id' => $workflowVersionId->toString(),
+                'subject_type' => $subjectType,
+                'subject_id' => $subjectId,
+            ]),
         );
     }
 
@@ -191,6 +199,13 @@ final readonly class WorkflowExecutionService
                     $token->cancel();
                 }
             }
+
+            $state = $this->recordEvent(
+                $state,
+                WorkflowEventType::WorkflowCancelled,
+                ['reason' => $reason],
+                actor: $cancelledBy,
+            );
 
             try {
                 return $this->executionRepository->save(
@@ -302,6 +317,12 @@ final readonly class WorkflowExecutionService
                 'laravel-workflow.execution.max_attempts',
                 3,
             ),
+            attemptsExceededEvent: $this->event(
+                $state,
+                WorkflowEventType::WorkflowFailed,
+                ['reason' => 'The execution token has no recovery attempts left.'],
+                nodeExecution: $nodeExecution,
+            ),
         );
 
         return $this->execute(
@@ -391,7 +412,11 @@ final readonly class WorkflowExecutionService
                 $token->complete();
                 $state->instance()->complete();
 
-                return $this->save($state);
+                return $this->save($this->recordEvent(
+                    $state,
+                    WorkflowEventType::WorkflowCompleted,
+                    nodeExecution: $nodeExecution,
+                ));
             }
 
             if ($node->type()->isHumanTask()) {
@@ -465,8 +490,18 @@ final readonly class WorkflowExecutionService
                 $token->fail();
                 $state->instance()->fail();
 
+                // Only the exception class is recorded: messages may hold
+                // personal data, and history is permanent.
                 $this->saveClaimed(
-                    state: $state,
+                    state: $this->recordEvent(
+                        $state,
+                        WorkflowEventType::WorkflowFailed,
+                        [
+                            'reason' => 'The action handler failed.',
+                            'exception' => $exception::class,
+                        ],
+                        nodeExecution: $nodeExecution,
+                    ),
                     tokenId: $token->id(),
                     claimId: $claimId,
                 );
@@ -592,6 +627,14 @@ final readonly class WorkflowExecutionService
         $token->start();
         $state->instance()->resume();
 
+        $state = $this->recordEvent(
+            $state,
+            WorkflowEventType::HumanTaskCompleted,
+            ['outcome' => $outcome],
+            actor: $completedBy,
+            nodeExecution: $nodeExecution,
+        );
+
         $state = $this->advance(
             state: $state,
             version: $version,
@@ -629,7 +672,13 @@ final readonly class WorkflowExecutionService
 
         $state->instance()->returnForClarification();
 
-        return $this->save($state);
+        return $this->save($this->recordEvent(
+            $state,
+            WorkflowEventType::HumanTaskReturned,
+            ['reason' => $reason],
+            actor: $returnedBy,
+            nodeExecution: $nodeExecution,
+        ));
     }
 
     /**
@@ -675,7 +724,12 @@ final readonly class WorkflowExecutionService
 
         $state->instance()->resubmit();
 
-        return $this->save($state->withNodeExecution($nodeExecution));
+        return $this->save($this->recordEvent(
+            $state->withNodeExecution($nodeExecution),
+            WorkflowEventType::HumanTaskResubmitted,
+            actor: $resubmittedBy,
+            nodeExecution: $nodeExecution,
+        ));
     }
 
     /**
@@ -737,7 +791,11 @@ final readonly class WorkflowExecutionService
         $token->wait();
         $state->instance()->wait();
 
-        return $this->save($state);
+        return $this->save($this->recordEvent(
+            $state,
+            WorkflowEventType::HumanTaskWaiting,
+            nodeExecution: $nodeExecution,
+        ));
     }
 
     private function rejectUnsupportedTransition(
@@ -748,6 +806,12 @@ final readonly class WorkflowExecutionService
     ): never {
         $token->fail();
         $state->instance()->fail();
+
+        $state = $this->recordEvent(
+            $state,
+            WorkflowEventType::WorkflowFailed,
+            ['reason' => $message],
+        );
 
         if ($claimId === null) {
             $this->save($state);
@@ -782,7 +846,7 @@ final readonly class WorkflowExecutionService
         ));
 
         try {
-            $transition = $this->transitionSelector->select(
+            $selection = $this->transitionSelector->select(
                 $outgoing,
                 $state->instance()->executionContext()->data(),
             );
@@ -795,6 +859,8 @@ final readonly class WorkflowExecutionService
                 $claimId,
             );
         }
+
+        $transition = $selection->transition();
 
         if (! in_array(
             $transition->type(),
@@ -838,7 +904,18 @@ final readonly class WorkflowExecutionService
             enteredViaTransitionId: $transition->id(),
         );
 
-        $nextState = $state->withNodeExecution($nextNodeExecution);
+        // Record the route taken and every condition evaluated for it (ADR-067).
+        $nextState = $this->recordEvent(
+            $state->withNodeExecution($nextNodeExecution),
+            WorkflowEventType::TransitionFollowed,
+            [
+                'transition_id' => $transition->id()->toString(),
+                'from_node_id' => $currentNode->id()->toString(),
+                'to_node_id' => $target->id()->toString(),
+                'evaluated_conditions' => $selection->evaluatedConditions(),
+            ],
+            nodeExecution: $nextNodeExecution,
+        );
 
         if ($claimId === null) {
             return $this->save($nextState);
@@ -848,6 +925,42 @@ final readonly class WorkflowExecutionService
             state: $nextState,
             tokenId: $token->id(),
             claimId: $claimId,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function recordEvent(
+        ExecutionState $state,
+        WorkflowEventType $type,
+        array $data = [],
+        ?string $actor = null,
+        ?NodeExecution $nodeExecution = null,
+    ): ExecutionState {
+        return $state->withEvent(
+            $this->event($state, $type, $data, $actor, $nodeExecution),
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function event(
+        ExecutionState $state,
+        WorkflowEventType $type,
+        array $data = [],
+        ?string $actor = null,
+        ?NodeExecution $nodeExecution = null,
+    ): WorkflowEvent {
+        return new WorkflowEvent(
+            id: $this->identifierGenerator->generate(),
+            workflowInstanceId: $state->instance()->id(),
+            type: $type,
+            occurredAt: $this->clock->now(),
+            data: $data,
+            actor: $actor,
+            nodeExecutionId: $nodeExecution?->id(),
         );
     }
 
