@@ -211,6 +211,20 @@ describe('editing a draft', () => {
   });
 });
 
+describe('a new workflow', () => {
+  it('offers a start node only while the draft has none', async () => {
+    const empty = { ...reviewVersion(), nodes: [], transitions: [] };
+    stubApi(empty);
+    const user = userEvent.setup();
+    render(<WorkflowEditor apiBaseUrl="/api" versionId={empty.id} />);
+
+    await user.click(await screen.findByRole('button', { name: '+ Start' }));
+
+    expect(screen.getAllByText('Start')).toHaveLength(2); // the node and the panel heading
+    expect(screen.queryByRole('button', { name: '+ Start' })).toBeNull();
+  });
+});
+
 describe('a published version', () => {
   it('is shown without editing controls', async () => {
     stubApi({ ...reviewVersion(), status: 'published' });

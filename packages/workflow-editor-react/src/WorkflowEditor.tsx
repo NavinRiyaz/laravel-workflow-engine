@@ -263,6 +263,7 @@ function Editor({ client, initialVersion, layout, onReload }: EditorProps) {
         readOnly={readOnly}
         dirty={dirty}
         busy={busy}
+        hasStart={nodes.some((node) => node.data.workflowNode.type === 'core.start')}
         canSave={invalidFields.size === 0}
         onAdd={addNode}
         onSave={() => void save()}

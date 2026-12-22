@@ -6,6 +6,8 @@ interface ToolbarProps {
   readOnly: boolean;
   dirty: boolean;
   busy: boolean;
+  /** A new workflow's first draft is empty and needs its start node. */
+  hasStart: boolean;
   canSave: boolean;
   onAdd: (type: NodeType) => void;
   onSave: () => void;
@@ -19,7 +21,9 @@ const PALETTE: Array<[NodeType, string]> = [
   ['core.end', 'End'],
 ];
 
-export function Toolbar({ number, status, readOnly, dirty, busy, canSave, onAdd, onSave, onValidate, onPublish }: ToolbarProps) {
+export function Toolbar({ number, status, readOnly, dirty, busy, hasStart, canSave, onAdd, onSave, onValidate, onPublish }: ToolbarProps) {
+  const palette: Array<[NodeType, string]> = hasStart ? PALETTE : [['core.start', 'Start'], ...PALETTE];
+
   return (
     <header className="wfe-toolbar">
       <span>
@@ -28,7 +32,7 @@ export function Toolbar({ number, status, readOnly, dirty, busy, canSave, onAdd,
       {!readOnly && (
         <>
           <span className="wfe-palette" role="group" aria-label="Add a node">
-            {PALETTE.map(([type, label]) => (
+            {palette.map(([type, label]) => (
               <button key={type} type="button" onClick={() => onAdd(type)}>
                 + {label}
               </button>
