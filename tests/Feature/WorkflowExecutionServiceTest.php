@@ -91,6 +91,8 @@ it('executes a published workflow from start to end and persists its results', f
     app()->instance(Clock::class, $clock);
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -299,6 +301,8 @@ it('waits for a task and resumes it until completion', function (): void {
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -422,6 +426,8 @@ it('marks the workflow as failed when a node handler throws an exception', funct
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -510,6 +516,8 @@ it('fails safely when no conditional transition matches', function (): void {
     $rejectedEndId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -652,6 +660,8 @@ it('recovers an expired worker claim and rejects the stale worker result', funct
     ]);
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -823,6 +833,8 @@ it('cancels a pending workflow and persists its cancellation metadata', function
     app()->instance(Clock::class, $clock);
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -915,6 +927,8 @@ it('cancels a running workflow and revokes the active worker lease', function ()
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -1047,6 +1061,8 @@ it('cancels a waiting workflow while preserving completed node history', functio
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -1155,6 +1171,8 @@ it('makes repeated workflow cancellation idempotent', function (): void {
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -1233,6 +1251,8 @@ it('rejects cancellation of a completed workflow without changing its state', fu
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -1308,6 +1328,8 @@ it('rejects cancellation of a failed workflow without changing its state', funct
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -1408,6 +1430,8 @@ it('rejects cancellation with a blank actor or reason without changing the workf
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -1476,6 +1500,8 @@ it('validates cancellation metadata on repeated cancellation without changing or
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -1550,6 +1576,8 @@ it('prevents cancelled workflows from resuming or recovering and returns them un
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -1635,6 +1663,8 @@ it('rolls back all cancellation changes when token persistence fails', function 
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -1764,6 +1794,8 @@ function publishHumanTaskWorkflow(array $taskLabels = ['Junior clerk review']): 
     );
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -1973,6 +2005,8 @@ function publishConditionalRoutingWorkflow(): array
     $standardEndId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -2233,6 +2267,8 @@ function publishReviewChain(int $taskCount, array $loops): array
     }
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -2347,6 +2383,8 @@ it('fails the workflow when a conditional loop reaches its limit', function (): 
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -2509,6 +2547,8 @@ it('records a failed action with its exception class but not its message', funct
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -2567,6 +2607,8 @@ function startAssignedTask(array $taskConfiguration): array
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);

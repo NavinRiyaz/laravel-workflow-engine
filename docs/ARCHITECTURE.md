@@ -822,6 +822,9 @@ Initial route prefix:
 
 `/api/v1/`
 
+The package's default prefix is `api/workflow/v1`, so it does not clash with
+a host application's own API; it is configurable (ADR-077).
+
 API controllers are adapters over application services.
 
 Host applications may disable package routes and implement their own controllers.

@@ -1048,3 +1048,77 @@ it('rejects a negative revision during reconstitution', function (): void {
         'A workflow version revision cannot be negative.',
     );
 });
+
+it('replaces the whole graph of a draft', function (): void {
+    $version = new WorkflowVersion(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000500'),
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000501'),
+    );
+    $version->addNode(createTestWorkflowNode('01933b5e-7b00-7000-8000-000000000502'));
+
+    $version->replaceGraph(
+        [
+            createTestWorkflowNode('01933b5e-7b00-7000-8000-000000000503'),
+            createTestWorkflowNode('01933b5e-7b00-7000-8000-000000000504'),
+        ],
+        [
+            createTestWorkflowVersionTransition(
+                '01933b5e-7b00-7000-8000-000000000505',
+                '01933b5e-7b00-7000-8000-000000000503',
+                '01933b5e-7b00-7000-8000-000000000504',
+            ),
+        ],
+    );
+
+    expect(array_map(fn (WorkflowNode $node): string => $node->id()->toString(), $version->nodes()))->toBe([
+        '01933b5e-7b00-7000-8000-000000000503',
+        '01933b5e-7b00-7000-8000-000000000504',
+    ])->and($version->transitions())->toHaveCount(1);
+});
+
+it('rejects a replacement graph whose transition points to a missing node', function (): void {
+    $version = new WorkflowVersion(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000510'),
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000511'),
+    );
+    $node = createTestWorkflowNode('01933b5e-7b00-7000-8000-000000000512');
+    $version->addNode($node);
+
+    expect(fn () => $version->replaceGraph(
+        [createTestWorkflowNode('01933b5e-7b00-7000-8000-000000000513')],
+        [createTestWorkflowVersionTransition(
+            '01933b5e-7b00-7000-8000-000000000514',
+            '01933b5e-7b00-7000-8000-000000000513',
+            '01933b5e-7b00-7000-8000-000000000599',
+        )],
+    ))->toThrow(DomainException::class, 'The transition target node does not exist in this workflow version.')
+        ->and($version->nodes())->toBe([$node]);
+});
+
+it('does not replace the graph of a published version', function (): void {
+    $version = WorkflowVersion::reconstitute(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000520'),
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000521'),
+        WorkflowVersionStatus::Published,
+    );
+
+    expect(fn () => $version->replaceGraph([], []))
+        ->toThrow(DomainException::class, 'A workflow version can only be modified while it is a draft.');
+});
+
+it('has no number until it is stored and keeps a restored number', function (): void {
+    $new = new WorkflowVersion(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000530'),
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000531'),
+    );
+
+    $restored = WorkflowVersion::reconstitute(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000532'),
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000531'),
+        WorkflowVersionStatus::Draft,
+        number: 3,
+    );
+
+    expect($new->number())->toBeNull()
+        ->and($restored->number())->toBe(3);
+});

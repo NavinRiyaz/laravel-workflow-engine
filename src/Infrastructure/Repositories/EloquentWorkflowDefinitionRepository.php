@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Infrastructure\Repositories;
 
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowKeyAlreadyExists;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowDefinition;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowDefinitionStatus;
@@ -16,17 +18,15 @@ class EloquentWorkflowDefinitionRepository implements WorkflowDefinitionReposito
 {
     public function findById(PublicId $id): ?WorkflowDefinition
     {
-        $definitionModel = WorkflowDefinitionModel::query()
-            ->where('public_id', $id->toString())
-            ->first();
+        return $this->toDomain(
+            WorkflowDefinitionModel::query()->where('public_id', $id->toString())->first()
+        );
+    }
 
-        if ($definitionModel === null) {
-            return null;
-        }
-
-        return WorkflowDefinition::reconstitute(
-            PublicId::fromString((string) $definitionModel->public_id),
-            WorkflowDefinitionStatus::from((string) $definitionModel->status),
+    public function findByKey(string $key): ?WorkflowDefinition
+    {
+        return $this->toDomain(
+            WorkflowDefinitionModel::query()->where('key', $key)->first()
         );
     }
 
@@ -45,10 +45,17 @@ class EloquentWorkflowDefinitionRepository implements WorkflowDefinitionReposito
                     );
                 }
 
-                WorkflowDefinitionModel::query()->create([
-                    'public_id' => $definition->id()->toString(),
-                    'status' => $definition->status()->value,
-                ]);
+                try {
+                    WorkflowDefinitionModel::query()->create([
+                        'public_id' => $definition->id()->toString(),
+                        'key' => $definition->key(),
+                        'name' => $definition->name(),
+                        'status' => $definition->status()->value,
+                    ]);
+                } catch (UniqueConstraintViolationException) {
+                    // The public ID was checked above, so the key is taken.
+                    throw WorkflowKeyAlreadyExists::forKey($definition->key());
+                }
 
                 return;
             }
@@ -78,5 +85,19 @@ class EloquentWorkflowDefinitionRepository implements WorkflowDefinitionReposito
             $existingDefinition->status = $definition->status()->value;
             $existingDefinition->save();
         });
+    }
+
+    private function toDomain(?WorkflowDefinitionModel $definitionModel): ?WorkflowDefinition
+    {
+        if ($definitionModel === null) {
+            return null;
+        }
+
+        return WorkflowDefinition::reconstitute(
+            PublicId::fromString((string) $definitionModel->public_id),
+            (string) $definitionModel->key,
+            (string) $definitionModel->name,
+            WorkflowDefinitionStatus::from((string) $definitionModel->status),
+        );
     }
 }

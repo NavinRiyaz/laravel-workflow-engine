@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property-read int $workflow_definition_id
  * @property-read string $status
  * @property-read int $revision
+ * @property-read int $number
  * @property-read WorkflowDefinitionModel|null $workflowDefinition
  */
 class WorkflowVersionModel extends WorkflowModel

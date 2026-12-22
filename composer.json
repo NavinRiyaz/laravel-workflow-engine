@@ -56,8 +56,8 @@
     },
     "scripts": {
         "test": "pest",
-        "format": "pint src tests database config",
-        "format:check": "pint --test src tests database config",
+        "format": "pint src tests database config routes",
+        "format:check": "pint --test src tests database config routes",
         "analyse": "phpstan analyse --configuration=phpstan.neon.dist --no-progress --memory-limit=1G"
     }
 }

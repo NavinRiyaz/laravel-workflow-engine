@@ -49,4 +49,20 @@ return [
         'max_attempts' => 5,
     ],
 
+    'routes' => [
+        /*
+         * Register the package's REST API (ADR-077). Disable it to expose
+         * your own controllers over the package's use cases.
+         */
+        'enabled' => true,
+
+        'prefix' => 'api/workflow/v1',
+
+        /*
+         * Every route also checks a Gate you define: workflow.view,
+         * workflow.edit or workflow.publish. Undefined gates deny access.
+         */
+        'middleware' => ['web', 'auth'],
+    ],
+
 ];

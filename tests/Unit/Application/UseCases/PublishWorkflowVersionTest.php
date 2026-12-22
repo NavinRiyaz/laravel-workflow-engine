@@ -13,6 +13,7 @@ use NavinPrakash\LaravelWorkflow\Application\Exceptions\ActionHandlerNotFound;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionNotFound;
 use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\PublishWorkflowVersion;
+use NavinPrakash\LaravelWorkflow\Application\UseCases\ValidateWorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
@@ -38,6 +39,11 @@ final class PublishWorkflowVersionTest implements WorkflowVersionRepository
         }
 
         return $this->version;
+    }
+
+    public function findLatestForDefinition(PublicId $definitionId): ?WorkflowVersion
+    {
+        return null;
     }
 
     public function save(WorkflowVersion $version): WorkflowVersion
@@ -142,8 +148,7 @@ beforeEach(function (): void {
 
     $this->useCase = new PublishWorkflowVersion(
         $this->repository,
-        $this->validator,
-        $this->actionHandlers,
+        new ValidateWorkflowVersion($this->repository, $this->validator, $this->actionHandlers),
     );
 });
 
@@ -235,6 +240,11 @@ it('propagates repository persistence failures', function (): void {
                 : null;
         }
 
+        public function findLatestForDefinition(PublicId $definitionId): ?WorkflowVersion
+        {
+            return null;
+        }
+
         public function save(WorkflowVersion $version): WorkflowVersion
         {
             throw new RuntimeException('Persistence failed.');
@@ -243,8 +253,7 @@ it('propagates repository persistence failures', function (): void {
 
     $useCase = new PublishWorkflowVersion(
         $repository,
-        new GraphValidator,
-        new ActionHandlerRegistry,
+        new ValidateWorkflowVersion($repository, new GraphValidator, new ActionHandlerRegistry),
     );
 
     expect(fn () => $useCase->execute($version->id()))

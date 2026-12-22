@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidWorkflowGraph;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionConcurrencyException;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
@@ -31,11 +31,14 @@ it('reconstitutes a workflow version with its nodes and transitions', function (
     $transitionPublicId = (string) Str::uuid7();
 
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionPublicId,
         'status' => 'active',
     ]);
 
     $version = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => $versionPublicId,
         'workflow_definition_id' => $definition->id,
         'status' => 'draft',
@@ -137,6 +140,8 @@ it('persists a workflow version with its nodes and transitions', function (): vo
     $transitionPublicId = PublicId::fromString((string) Str::uuid7());
 
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionPublicId->toString(),
         'status' => 'active',
     ]);
@@ -206,14 +211,18 @@ it('rolls back the entire workflow graph when node persistence fails', function 
     $definitionPublicId = PublicId::fromString((string) Str::uuid7());
 
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionPublicId->toString(),
         'status' => 'active',
     ]);
 
     $existingVersion = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => (string) Str::uuid7(),
         'workflow_definition_id' => $definition->id,
-        'status' => 'draft',
+        // Published, so the new draft below is allowed (ADR-077).
+        'status' => 'published',
     ]);
 
     $duplicateNodePublicId = (string) Str::uuid7();
@@ -245,7 +254,7 @@ it('rolls back the entire workflow graph when node persistence fails', function 
     $repository = new EloquentWorkflowVersionRepository;
 
     expect(fn () => $repository->save($newVersion))
-        ->toThrow(QueryException::class);
+        ->toThrow(InvalidWorkflowGraph::class);
 
     expect(WorkflowVersionModel::query()->count())
         ->toBe(1)
@@ -284,11 +293,14 @@ it('updates an existing draft workflow version with the same public identifier',
     $endNodePublicId = PublicId::fromString((string) Str::uuid7());
 
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionPublicId->toString(),
         'status' => 'active',
     ]);
 
     WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => $versionPublicId->toString(),
         'workflow_definition_id' => $definition->id,
         'status' => 'draft',
@@ -356,6 +368,8 @@ it('rejects saving a workflow version that is not in draft status', function ():
     $definitionPublicId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionPublicId->toString(),
         'status' => 'active',
     ]);
@@ -384,6 +398,8 @@ it('rejects creating a workflow version under a retired definition', function ()
     $definitionPublicId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionPublicId->toString(),
         'status' => 'retired',
     ]);
@@ -409,6 +425,8 @@ it('rejects saving a stale workflow version without overwriting newer changes', 
     $versionPublicId = PublicId::fromString((string) Str::uuid7());
 
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionPublicId->toString(),
         'status' => 'active',
     ]);
@@ -458,6 +476,8 @@ it('rolls back an existing draft graph replacement when node persistence fails',
     $definitionPublicId = PublicId::fromString((string) Str::uuid7());
 
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionPublicId->toString(),
         'status' => 'active',
     ]);
@@ -465,6 +485,7 @@ it('rolls back an existing draft graph replacement when node persistence fails',
     $targetVersionPublicId = PublicId::fromString((string) Str::uuid7());
 
     $targetVersion = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => $targetVersionPublicId->toString(),
         'workflow_definition_id' => $definition->id,
         'status' => 'draft',
@@ -481,6 +502,7 @@ it('rolls back an existing draft graph replacement when node persistence fails',
 
     // Another version owns this public ID, causing a unique constraint failure.
     $collisionVersion = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => (string) Str::uuid7(),
         'workflow_definition_id' => $definition->id,
         'status' => 'draft',
@@ -513,7 +535,7 @@ it('rolls back an existing draft graph replacement when node persistence fails',
     $repository = new EloquentWorkflowVersionRepository;
 
     expect(fn () => $repository->save($replacementVersion))
-        ->toThrow(QueryException::class);
+        ->toThrow(InvalidWorkflowGraph::class);
 
     $persistedTargetVersion = WorkflowVersionModel::query()
         ->where('public_id', $targetVersionPublicId->toString())

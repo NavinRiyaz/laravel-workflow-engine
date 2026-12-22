@@ -45,11 +45,15 @@ it('enforces unique public identifiers', function (): void {
     $publicId = '01900000-0000-7000-8000-000000000001';
 
     DB::table('workflow_definitions')->insert([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $publicId,
         'status' => 'active',
     ]);
 
     expect(fn () => DB::table('workflow_definitions')->insert([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $publicId,
         'status' => 'active',
     ]))->toThrow(QueryException::class);
@@ -59,6 +63,7 @@ it('enforces workflow version foreign keys', function (): void {
     Artisan::call('migrate:fresh', ['--force' => true]);
 
     expect(fn () => DB::table('workflow_versions')->insert([
+        'number' => testVersionNumber(),
         'public_id' => '01900000-0000-7000-8000-000000000002',
         'workflow_definition_id' => 999999,
         'status' => 'draft',
@@ -69,11 +74,14 @@ it('prevents deleting a definition that has workflow versions', function (): voi
     Artisan::call('migrate:fresh', ['--force' => true]);
 
     $definitionId = DB::table('workflow_definitions')->insertGetId([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => '01900000-0000-7000-8000-000000000003',
         'status' => 'active',
     ]);
 
     DB::table('workflow_versions')->insert([
+        'number' => testVersionNumber(),
         'public_id' => '01900000-0000-7000-8000-000000000004',
         'workflow_definition_id' => $definitionId,
         'status' => 'draft',
@@ -94,7 +102,7 @@ it('drops all workflow tables in the correct order during rollback', function ()
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 10,
+        '--step' => 11,
     ]);
 
     expect(Schema::hasTable('workflow_task_assignments'))->toBeFalse()
@@ -154,17 +162,21 @@ it('prevents transitions from referencing nodes in another workflow version', fu
     Artisan::call('migrate:fresh', ['--force' => true]);
 
     $definitionId = DB::table('workflow_definitions')->insertGetId([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => '01900000-0000-7000-8000-000000000010',
         'status' => 'active',
     ]);
 
     $firstVersionId = DB::table('workflow_versions')->insertGetId([
+        'number' => testVersionNumber(),
         'public_id' => '01900000-0000-7000-8000-000000000011',
         'workflow_definition_id' => $definitionId,
         'status' => 'draft',
     ]);
 
     $secondVersionId = DB::table('workflow_versions')->insertGetId([
+        'number' => testVersionNumber(),
         'public_id' => '01900000-0000-7000-8000-000000000012',
         'workflow_definition_id' => $definitionId,
         'status' => 'draft',
@@ -198,11 +210,14 @@ it('prevents deleting a workflow version containing graph nodes', function (): v
     Artisan::call('migrate:fresh', ['--force' => true]);
 
     $definitionId = DB::table('workflow_definitions')->insertGetId([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => '01900000-0000-7000-8000-000000000020',
         'status' => 'active',
     ]);
 
     $versionId = DB::table('workflow_versions')->insertGetId([
+        'number' => testVersionNumber(),
         'public_id' => '01900000-0000-7000-8000-000000000021',
         'workflow_definition_id' => $definitionId,
         'status' => 'draft',
@@ -224,6 +239,8 @@ it('prevents deleting a node referenced by a workflow transition', function (): 
     Artisan::call('migrate:fresh', ['--force' => true]);
 
     $definitionId = DB::table('workflow_definitions')->insertGetId([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => (string) Str::uuid7(),
         'status' => 'active',
         'created_at' => now(),
@@ -231,6 +248,7 @@ it('prevents deleting a node referenced by a workflow transition', function (): 
     ]);
 
     $versionId = DB::table('workflow_versions')->insertGetId([
+        'number' => testVersionNumber(),
         'public_id' => (string) Str::uuid7(),
         'workflow_definition_id' => $definitionId,
         'status' => 'draft',
@@ -299,7 +317,7 @@ it('drops custom-prefixed workflow tables during rollback', function (): void {
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 10,
+        '--step' => 11,
     ]);
 
     expect(Schema::hasTable('iam_task_assignments'))->toBeFalse()
@@ -355,4 +373,42 @@ it('creates the task assignments table with expected columns', function (): void
         'created_at',
         'updated_at',
     ]))->toBeTrue();
+});
+
+it('gives existing workflows a key, a name and numbered versions', function (): void {
+    Artisan::call('migrate:fresh', ['--force' => true]);
+    Artisan::call('migrate:rollback', ['--force' => true, '--step' => 1]);
+
+    $first = DB::table('workflow_definitions')->insertGetId(['public_id' => (string) Str::uuid7(), 'status' => 'active']);
+    $second = DB::table('workflow_definitions')->insertGetId(['public_id' => (string) Str::uuid7(), 'status' => 'active']);
+
+    foreach ([$first, $first, $second] as $definitionId) {
+        DB::table('workflow_versions')->insert([
+            'public_id' => (string) Str::uuid7(),
+            'workflow_definition_id' => $definitionId,
+            'status' => 'draft',
+        ]);
+    }
+
+    Artisan::call('migrate', ['--force' => true]);
+
+    expect(DB::table('workflow_definitions')->orderBy('id')->get(['key', 'name'])->map(fn ($row) => (array) $row)->all())
+        ->toBe([
+            ['key' => "workflow_{$first}", 'name' => "Workflow {$first}"],
+            ['key' => "workflow_{$second}", 'name' => "Workflow {$second}"],
+        ])
+        ->and(DB::table('workflow_versions')->orderBy('id')->pluck('number')->map(fn ($number): int => (int) $number)->all())
+        ->toBe([1, 2, 1])
+        ->and(fn () => DB::table('workflow_versions')->insert([
+            'public_id' => (string) Str::uuid7(),
+            'workflow_definition_id' => $first,
+            'status' => 'draft',
+            'number' => 2,
+        ]))->toThrow(QueryException::class)
+        ->and(fn () => DB::table('workflow_definitions')->insert([
+            'public_id' => (string) Str::uuid7(),
+            'status' => 'active',
+            'name' => 'Copy',
+            'key' => "workflow_{$first}",
+        ]))->toThrow(QueryException::class);
 });

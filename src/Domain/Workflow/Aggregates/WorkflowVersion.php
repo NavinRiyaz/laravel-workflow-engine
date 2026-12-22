@@ -19,6 +19,9 @@ final class WorkflowVersion
 
     private int $revision = 0;
 
+    /** Assigned when the version is first stored (ADR-077). */
+    private ?int $number = null;
+
     /**
      * @var array<string, WorkflowNode>
      */
@@ -52,8 +55,8 @@ final class WorkflowVersion
         array $nodes = [],
         array $transitions = [],
         int $revision = 0,
+        ?int $number = null,
     ): self {
-
         if ($revision < 0) {
             throw new InvalidArgumentException(
                 'A workflow version revision cannot be negative.'
@@ -63,59 +66,28 @@ final class WorkflowVersion
         $version = new self($id, $workflowDefinitionId);
         $version->status = $status;
         $version->revision = $revision;
-
-        foreach ($nodes as $node) {
-            if (! $node instanceof WorkflowNode) {
-                throw new InvalidArgumentException(
-                    'Every restored item must be a workflow node.'
-                );
-            }
-
-            $key = $node->id()->toString();
-
-            if (isset($version->nodes[$key])) {
-                throw new DomainException(
-                    'Duplicate node identifiers cannot be restored.'
-                );
-            }
-
-            $version->nodes[$key] = $node;
-        }
-
-        foreach ($transitions as $transition) {
-            if (! $transition instanceof WorkflowTransition) {
-                throw new InvalidArgumentException(
-                    'Every restored item must be a workflow transition.'
-                );
-            }
-
-            $key = $transition->id()->toString();
-
-            if (isset($version->transitions[$key])) {
-                throw new DomainException(
-                    'Duplicate transition identifiers cannot be restored.'
-                );
-            }
-
-            $sourceNodeId = $transition->sourceNodeId()->toString();
-            $targetNodeId = $transition->targetNodeId()->toString();
-
-            if (! isset($version->nodes[$sourceNodeId])) {
-                throw new DomainException(
-                    'The restored transition source node does not exist in this workflow version.'
-                );
-            }
-
-            if (! isset($version->nodes[$targetNodeId])) {
-                throw new DomainException(
-                    'The restored transition target node does not exist in this workflow version.'
-                );
-            }
-
-            $version->transitions[$key] = $transition;
-        }
+        $version->number = $number;
+        $version->setGraph($nodes, $transitions);
 
         return $version;
+    }
+
+    public function number(): ?int
+    {
+        return $this->number;
+    }
+
+    /**
+     * Replace the whole graph of a draft, as the designer saves it.
+     *
+     * @param  array<array-key, mixed>  $nodes
+     * @param  array<array-key, mixed>  $transitions
+     */
+    public function replaceGraph(array $nodes, array $transitions): void
+    {
+        $this->ensureDraft();
+
+        $this->setGraph($nodes, $transitions);
     }
 
     public function id(): PublicId
@@ -318,6 +290,67 @@ final class WorkflowVersion
         }
 
         $this->status = WorkflowVersionStatus::Retired;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $nodes
+     * @param  array<array-key, mixed>  $transitions
+     */
+    private function setGraph(array $nodes, array $transitions): void
+    {
+        $graphNodes = [];
+        $graphTransitions = [];
+
+        foreach ($nodes as $node) {
+            if (! $node instanceof WorkflowNode) {
+                throw new InvalidArgumentException(
+                    'Every graph item must be a workflow node.'
+                );
+            }
+
+            $key = $node->id()->toString();
+
+            if (isset($graphNodes[$key])) {
+                throw new DomainException(
+                    'A workflow graph cannot contain duplicate node identifiers.'
+                );
+            }
+
+            $graphNodes[$key] = $node;
+        }
+
+        foreach ($transitions as $transition) {
+            if (! $transition instanceof WorkflowTransition) {
+                throw new InvalidArgumentException(
+                    'Every graph item must be a workflow transition.'
+                );
+            }
+
+            $key = $transition->id()->toString();
+
+            if (isset($graphTransitions[$key])) {
+                throw new DomainException(
+                    'A workflow graph cannot contain duplicate transition identifiers.'
+                );
+            }
+
+            if (! isset($graphNodes[$transition->sourceNodeId()->toString()])) {
+                throw new DomainException(
+                    'The transition source node does not exist in this workflow version.'
+                );
+            }
+
+            if (! isset($graphNodes[$transition->targetNodeId()->toString()])) {
+                throw new DomainException(
+                    'The transition target node does not exist in this workflow version.'
+                );
+            }
+
+            $graphTransitions[$key] = $transition;
+        }
+
+        $this->nodes = $graphNodes;
+        $this->transitions = $graphTransitions;
     }
 
     private function ensureDraft(): void

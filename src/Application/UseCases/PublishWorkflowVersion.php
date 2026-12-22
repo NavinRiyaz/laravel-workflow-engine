@@ -6,47 +6,34 @@ namespace NavinPrakash\LaravelWorkflow\Application\UseCases;
 
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ActionHandlerNotFound;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidWorkflowGraph;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionNotDraft;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionNotFound;
-use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
-use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
-use NavinPrakash\LaravelWorkflow\Domain\Workflow\Services\GraphValidator;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
 
 final readonly class PublishWorkflowVersion
 {
     public function __construct(
         private WorkflowVersionRepository $workflowVersions,
-        private GraphValidator $graphValidator,
-        private ActionHandlerRegistry $actionHandlers,
+        private ValidateWorkflowVersion $validator,
     ) {}
 
+    /**
+     * @throws InvalidWorkflowGraph
+     * @throws ActionHandlerNotFound
+     */
     public function execute(PublicId $versionId): void
     {
-        $version = $this->workflowVersions->findById($versionId);
+        $version = $this->workflowVersions->findById($versionId)
+            ?? throw WorkflowVersionNotFound::withId($versionId->toString());
 
-        if ($version === null) {
-            throw WorkflowVersionNotFound::withId(
-                $versionId->toString()
-            );
+        if ($version->status() !== WorkflowVersionStatus::Draft) {
+            throw WorkflowVersionNotDraft::withId($versionId->toString());
         }
 
-        $validationResult = $this->graphValidator->validate($version);
-
-        $this->ensureActionsAreRegistered($version);
-
-        $version->publish($validationResult);
+        $version->publish($this->validator->validate($version));
 
         $this->workflowVersions->save($version);
-    }
-
-    private function ensureActionsAreRegistered(WorkflowVersion $version): void
-    {
-        foreach ($version->nodes() as $node) {
-            $action = $node->action();
-
-            if ($node->type()->isAction() && $action !== null && ! $this->actionHandlers->has($action)) {
-                throw ActionHandlerNotFound::forAction($action);
-            }
-        }
     }
 }

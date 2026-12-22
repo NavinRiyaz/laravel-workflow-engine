@@ -18,7 +18,7 @@ beforeEach(function (): void {
 it('persists and retrieves a workflow definition', function (): void {
     $publicId = PublicId::fromString((string) Str::uuid7());
 
-    $definition = new WorkflowDefinition($publicId);
+    $definition = new WorkflowDefinition($publicId, testWorkflowKey(), 'Test workflow');
 
     $repository = new EloquentWorkflowDefinitionRepository;
 
@@ -57,11 +57,13 @@ it('rejects saving a workflow definition with an existing public identifier', fu
     $publicId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $publicId->toString(),
         'status' => WorkflowDefinitionStatus::Active->value,
     ]);
 
-    $duplicateDefinition = new WorkflowDefinition($publicId);
+    $duplicateDefinition = new WorkflowDefinition($publicId, testWorkflowKey(), 'Test workflow');
 
     $repository = new EloquentWorkflowDefinitionRepository;
 
@@ -79,6 +81,8 @@ it('rejects saving a retired workflow definition', function (): void {
 
     $retiredDefinition = WorkflowDefinition::reconstitute(
         $publicId,
+        testWorkflowKey(),
+        'Test workflow',
         WorkflowDefinitionStatus::Retired,
     );
 
@@ -96,7 +100,7 @@ it('rejects saving a retired workflow definition', function (): void {
 it('participates in the caller transaction', function (): void {
     $publicId = PublicId::fromString((string) Str::uuid7());
 
-    $definition = new WorkflowDefinition($publicId);
+    $definition = new WorkflowDefinition($publicId, testWorkflowKey(), 'Test workflow');
 
     $repository = new EloquentWorkflowDefinitionRepository;
 
@@ -123,12 +127,16 @@ it('does not persist a definition when database persistence fails', function ():
     $publicId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $publicId->toString(),
         'status' => WorkflowDefinitionStatus::Active->value,
     ]);
 
     $duplicateDefinition = WorkflowDefinition::reconstitute(
         $publicId,
+        testWorkflowKey(),
+        'Test workflow',
         WorkflowDefinitionStatus::Active,
     );
 
@@ -145,7 +153,7 @@ it('persists retirement of an existing workflow definition', function (): void {
 
     $repository = new EloquentWorkflowDefinitionRepository;
 
-    $repository->save(new WorkflowDefinition($publicId));
+    $repository->save(new WorkflowDefinition($publicId, testWorkflowKey(), 'Test workflow'));
 
     $definition = $repository->findById($publicId);
 

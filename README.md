@@ -72,6 +72,9 @@ php artisan vendor:publish --tag=laravel-workflow-migrations
 | `outbox.batch_size` | `100` | Events delivered per batch. |
 | `outbox.reservation_seconds` | `60` | How long a dispatcher owns an event; failures retry after this. |
 | `outbox.max_attempts` | `5` | Delivery attempts before an event is left for inspection. |
+| `routes.enabled` | `true` | Register the REST API. |
+| `routes.prefix` | `api/workflow/v1` | URL prefix of the REST API. |
+| `routes.middleware` | `['web', 'auth']` | Middleware for the REST API. |
 
 ## Quick start
 
@@ -123,10 +126,9 @@ until you call `WorkflowExecutionService::resume()`.
 
 ```php
 use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
-use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
+use NavinPrakash\LaravelWorkflow\Application\UseCases\CreateWorkflowDefinition;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\PublishWorkflowVersion;
-use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowDefinition;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowTransition;
@@ -135,8 +137,8 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 
 $ids = app(IdentifierGenerator::class);
 
-$definition = new WorkflowDefinition($ids->generate());
-app(WorkflowDefinitionRepository::class)->save($definition);
+// The key is a stable identifier for code and URLs; the name is a label.
+$definition = app(CreateWorkflowDefinition::class)->execute('risk_review', 'Risk review');
 
 $version = new WorkflowVersion($ids->generate(), $definition->id());
 
@@ -171,10 +173,12 @@ app(WorkflowVersionRepository::class)->save($version);
 app(PublishWorkflowVersion::class)->execute($version->id());
 ```
 
-Publishing validates the graph: exactly one start node, at least one end
-node, every node reachable from the start, no unmarked cycles, valid
-conditions, a transition for every outcome, assignees on every human task,
-and registered actions. A published version never changes.
+Saving a new version gives it the next number of its workflow (1, 2, 3…);
+a workflow has at most one draft at a time. Publishing validates the graph:
+exactly one start node, at least one end node, every node reachable from
+the start, no unmarked cycles, valid conditions, a transition for every
+outcome, assignees on every human task, and registered actions. A published
+version never changes.
 
 ### 3. Run it
 
@@ -339,6 +343,76 @@ Put slow work in queued listeners.
 Actions run when you call `run()`, `resume()` or a human-task method. If a
 worker dies while an action is running, call `recover($instanceId)` after
 its lease expires to retry it, up to `execution.max_attempts` times.
+
+## REST API
+
+The package registers a REST API for building and publishing workflows, the
+backend of a visual designer. Every route requires the configured middleware
+(by default a logged-in user) **and** a Gate you define. Gates you do not
+define deny access, so nothing is open until you allow it:
+
+```php
+use Illuminate\Support\Facades\Gate;
+
+Gate::define('workflow.view', fn ($user) => $user->is_admin);
+Gate::define('workflow.edit', fn ($user) => $user->is_admin);
+Gate::define('workflow.publish', fn ($user) => $user->is_admin);
+```
+
+| Method | Route (after `api/workflow/v1`) | Gate | Purpose |
+|---|---|---|---|
+| `GET` | `/workflows?limit=&after=` | view | List workflows, oldest first |
+| `POST` | `/workflows` | edit | Create a workflow: `{"key", "name"}` |
+| `GET` | `/workflows/{key}/versions` | view | List its versions, newest first |
+| `POST` | `/workflows/{key}/versions` | edit | Create a draft (a copy of the latest version) |
+| `GET` | `/versions/{id}` | view | A version with its graph |
+| `PUT` | `/versions/{id}/graph` | edit | Save a draft: `{"revision", "nodes", "transitions"}` |
+| `POST` | `/versions/{id}/validate` | edit | Check a draft without publishing it |
+| `POST` | `/versions/{id}/publish` | publish | Publish a draft |
+
+A saved graph uses the same shape the API returns:
+
+```json
+{
+  "revision": 0,
+  "nodes": [
+    {"id": "0190…", "type": "core.start", "configuration": {}}
+  ],
+  "transitions": [
+    {"id": "0190…", "source": "0190…", "target": "0190…", "type": "exclusive", "configuration": {}}
+  ]
+}
+```
+
+Node and transition IDs are UUIDv7 values the client creates. Send the
+`revision` you last read: if someone saved in between, you get a conflict
+instead of overwriting their work.
+
+Errors are [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457)
+with a stable `code` and a `correlation_id` (your `X-Request-Id` header, or a
+generated one):
+
+```json
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "Workflow version [0190…] has been modified by another operation. Reload it and try again.",
+  "code": "workflow_version_conflict",
+  "correlation_id": "0190…"
+}
+```
+
+| Code | Status |
+|---|---|
+| `unauthenticated` | 401 |
+| `forbidden` | 403 |
+| `workflow_not_found`, `workflow_version_not_found`, `not_found` | 404 |
+| `workflow_key_taken`, `workflow_retired`, `draft_already_exists`, `workflow_version_not_draft`, `workflow_version_conflict` | 409 |
+| `invalid_workflow_graph`, `unknown_action`, `validation_failed` (with `errors`) | 422 |
+
+To serve the API from your own controllers instead, set `routes.enabled`
+to `false` and call the use cases in `Application\UseCases` directly.
 
 ## Testing and contributing
 

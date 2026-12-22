@@ -35,6 +35,8 @@ function publishInboxWorkflow(): PublicId
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);

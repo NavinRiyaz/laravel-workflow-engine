@@ -7,6 +7,29 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- REST API for building and publishing workflows: list and create
+  workflows, create drafts, save a draft graph, validate and publish
+  (ADR-077). Routes are configurable, every route checks a host-defined
+  Gate, and errors are RFC 9457 Problem Details.
+- Workflow keys and names, and version numbers (1, 2, 3…) per workflow.
+- Use cases `CreateWorkflowDefinition`, `CreateDraftVersion`,
+  `SaveDraftGraph` and `ValidateWorkflowVersion`, and the
+  `WorkflowCatalog` contract for listing workflows and versions.
+
+### Changed
+
+- **Breaking:** `WorkflowDefinition` requires a key and a name, and a
+  workflow has at most one draft version at a time.
+- **Breaking:** `PublishWorkflowVersion` takes a `ValidateWorkflowVersion`
+  instead of a `GraphValidator` and an `ActionHandlerRegistry`.
+- An invalid graph now throws `InvalidWorkflowGraph`, and publishing a
+  version that is not a draft throws `WorkflowVersionNotDraft`. Both extend
+  `DomainException`, as before.
+- A workflow version loads its nodes and transitions in the order they
+  were saved.
+
 ### Security
 
 - Update development dependencies to releases that fix published security

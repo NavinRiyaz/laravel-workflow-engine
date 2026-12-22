@@ -689,7 +689,7 @@ The following rules apply:
 9. Existing instances remain pinned to their selected version unless
    explicitly migrated through an authorized and auditable operation.
 10. Version numbering is a separate unresolved design decision and
-    must not be inferred from this lifecycle decision.
+    must not be inferred from this lifecycle decision (decided in ADR-077).
 
 ---
 
@@ -1130,6 +1130,45 @@ The following rules apply:
    downloads only the runtime code.
 3. Whether Blade integration ships inside the core package or as a separate
    Composer package is decided when it is built.
+
+### ADR-077 — Designer API, workflow keys and version numbers
+
+**Status:** Accepted
+
+Resolves version numbering (ADR-058 rule 10) and the first REST API
+contract (ADR-043, ADR-044) for building and publishing workflows.
+
+**Workflow identity:**
+
+1. A workflow definition has a `key` and a `name`. The key is a stable
+   identifier for code and URLs (lowercase letters, digits and underscores,
+   starting with a letter, at most 100 characters), unique across all
+   definitions and never changed. The name is a display label of at most
+   255 characters.
+2. A workflow version has a `number`: 1, 2, 3… within its definition,
+   assigned when the version is first stored and unique per definition.
+3. A definition has at most one draft version at a time. A new draft
+   starts as a copy of the definition's latest version, with new node and
+   transition identifiers (ADR-059), or empty when there is none.
+
+**HTTP API:**
+
+1. Routes are registered from package configuration: they can be disabled,
+   and their prefix (default `api/workflow/v1`) and middleware (default
+   `web` and `auth`) can be changed.
+2. Controllers are thin adapters over application use cases.
+3. Every route checks a Laravel Gate the host defines: `workflow.view`,
+   `workflow.edit` or `workflow.publish`. An undefined gate denies access,
+   so the API fails closed (§19, ADR-041).
+4. Errors use RFC 9457 Problem Details with a stable `code` and a
+   `correlation_id`, taken from a valid `X-Request-Id` header or generated.
+   Graph validation messages are returned because designers need them;
+   stack traces and internal details are never returned.
+5. A draft graph is saved whole, with the revision the client last read;
+   a stale revision is a conflict.
+6. When a route records an actor, the actor is the authenticated user's
+   identifier as a string, the same value the default `user` assignee
+   target uses (ADR-074).
 
 ## 12. Decisions requiring future review
 

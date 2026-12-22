@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Infrastructure\Repositories;
 
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\DraftVersionAlreadyExists;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidWorkflowGraph;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionConcurrencyException;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
@@ -34,8 +37,9 @@ class EloquentWorkflowVersionRepository implements WorkflowVersionRepository
         $versionModel = WorkflowVersionModel::query()
             ->with([
                 'workflowDefinition',
-                'nodes',
-                'transitions',
+                // Keep the order in which the graph was saved.
+                'nodes' => fn ($query) => $query->orderBy('id'),
+                'transitions' => fn ($query) => $query->orderBy('id'),
             ])
             ->where('public_id', $id->toString())
             ->first();
@@ -92,7 +96,24 @@ class EloquentWorkflowVersionRepository implements WorkflowVersionRepository
             $nodes,
             $transitions,
             (int) $versionModel->revision,
+            (int) $versionModel->number,
         );
+    }
+
+    public function findLatestForDefinition(PublicId $definitionId): ?WorkflowVersion
+    {
+        $definitions = (new WorkflowDefinitionModel)->getTable();
+        $versions = (new WorkflowVersionModel)->getTable();
+
+        $latestId = WorkflowVersionModel::query()
+            ->join($definitions, "{$definitions}.id", '=', "{$versions}.workflow_definition_id")
+            ->where("{$definitions}.public_id", $definitionId->toString())
+            ->orderByDesc("{$versions}.number")
+            ->value("{$versions}.public_id");
+
+        return $latestId === null
+            ? null
+            : $this->findById(PublicId::fromString((string) $latestId));
     }
 
     public function save(WorkflowVersion $version): WorkflowVersion
@@ -146,10 +167,22 @@ class EloquentWorkflowVersionRepository implements WorkflowVersionRepository
                     );
                 }
 
+                // The definition row is locked, so the draft check and the
+                // next number cannot race with another new version (ADR-077).
+                $definitionVersions = WorkflowVersionModel::query()
+                    ->where('workflow_definition_id', $definitionModel->getKey());
+
+                if ((clone $definitionVersions)->where('status', WorkflowVersionStatus::Draft->value)->exists()) {
+                    throw DraftVersionAlreadyExists::forDefinition(
+                        $version->workflowDefinitionId()->toString()
+                    );
+                }
+
                 $versionModel = WorkflowVersionModel::query()->create([
                     'public_id' => $version->id()->toString(),
                     'workflow_definition_id' => $definitionModel->getKey(),
                     'status' => WorkflowVersionStatus::Draft->value,
+                    'number' => (int) $definitionVersions->max('number') + 1,
                 ]);
 
                 $this->persistGraph($versionModel, $version);
@@ -250,6 +283,26 @@ class EloquentWorkflowVersionRepository implements WorkflowVersionRepository
         WorkflowVersion $version,
         bool $replace = false,
     ): void {
+        try {
+            $this->insertGraph($versionModel, $version, $replace);
+        } catch (UniqueConstraintViolationException $exception) {
+            // Node and transition IDs are unique across all versions (ADR-059).
+            throw InvalidWorkflowGraph::because(
+                'A node or transition identifier is already used by another workflow version.',
+                $exception,
+            );
+        }
+
+        if ($replace) {
+            $versionModel->increment('revision');
+        }
+    }
+
+    private function insertGraph(
+        WorkflowVersionModel $versionModel,
+        WorkflowVersion $version,
+        bool $replace,
+    ): void {
         if ($replace) {
             WorkflowTransitionModel::query()
                 ->where('workflow_version_id', $versionModel->getKey())
@@ -292,10 +345,6 @@ class EloquentWorkflowVersionRepository implements WorkflowVersionRepository
                 'type' => $transition->type()->value,
                 'configuration' => $transition->configuration(),
             ]);
-        }
-
-        if ($replace) {
-            $versionModel->increment('revision');
         }
     }
 

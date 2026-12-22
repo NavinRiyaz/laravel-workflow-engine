@@ -4,20 +4,27 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow;
 
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Foundation\Exceptions\Handler;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\AssigneeResolver;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\TaskInbox;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowCatalog;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
+use NavinPrakash\LaravelWorkflow\Http\Middleware\AssignCorrelationId;
+use NavinPrakash\LaravelWorkflow\Http\ProblemDetails;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Assignment\UserAssigneeResolver;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Console\DispatchOutboxCommand;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Identifiers\SymfonyUuidV7Generator;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentTaskInbox;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowCatalog;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowDefinitionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Time\SystemClock;
@@ -63,6 +70,11 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
             EloquentTaskInbox::class,
         );
 
+        $this->app->singleton(
+            WorkflowCatalog::class,
+            EloquentWorkflowCatalog::class,
+        );
+
         // Hosts bind their own resolver for roles and teams (ADR-074).
         $this->app->singleton(
             AssigneeResolver::class,
@@ -88,6 +100,8 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
             $this->commands([DispatchOutboxCommand::class]);
         }
 
+        $this->registerRoutes();
+
         $this->publishes([
             __DIR__.'/../database/migrations' => database_path('migrations'),
         ], 'laravel-workflow-migrations');
@@ -95,5 +109,31 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
         $this->publishes([
             __DIR__.'/../config/laravel-workflow.php' => config_path('laravel-workflow.php'),
         ], 'laravel-workflow-config');
+    }
+
+    private function registerRoutes(): void
+    {
+        if (config('laravel-workflow.routes.enabled') !== true) {
+            return;
+        }
+
+        // Errors on the package's routes become Problem Details (ADR-044).
+        $this->callAfterResolving(ExceptionHandler::class, function (ExceptionHandler $handler): void {
+            if ($handler instanceof Handler) {
+                $handler->renderable(ProblemDetails::render(...));
+            }
+        });
+
+        if ($this->app->routesAreCached()) {
+            return;
+        }
+
+        /** @var list<string> $middleware */
+        $middleware = config('laravel-workflow.routes.middleware', []);
+
+        Route::prefix((string) config('laravel-workflow.routes.prefix'))
+            ->middleware([AssignCorrelationId::class, ...$middleware])
+            ->name('laravel-workflow.')
+            ->group(__DIR__.'/../routes/api.php');
     }
 }

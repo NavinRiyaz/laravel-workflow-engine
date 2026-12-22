@@ -32,11 +32,14 @@ beforeEach(function (): void {
     Artisan::call('migrate:fresh', ['--force' => true]);
 
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => (string) Str::uuid7(),
         'status' => 'active',
     ]);
 
     $version = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => (string) Str::uuid7(),
         'workflow_definition_id' => $definition->getKey(),
         'status' => 'published',

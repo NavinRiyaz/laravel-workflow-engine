@@ -129,9 +129,13 @@ Responsibilities:
 - Provide the logical association for workflow versions.
 - Preserve the identity of retired workflows.
 
+A definition has a `key`, a stable identifier for code and URLs that never
+changes, and a display `name` (ADR-077).
+
 Invariants:
 
 - A workflow definition has a stable logical identity.
+- Its key is unique across all definitions.
 - Published definitions must be retired rather than silently deleted.
 - Definition identity must remain distinct from version identity.
 
@@ -163,6 +167,9 @@ Invariants:
 - Running instances remain pinned to their selected version unless explicitly migrated.
 - Nodes and transitions must belong to the same workflow version.
 - Published graph definitions must satisfy graph validation rules.
+- Each version has a number, unique within its definition and assigned
+  when the version is first stored (ADR-077).
+- A definition has at most one draft version at a time.
 
 WorkflowVersion is independently addressable even though it belongs
 to a logical WorkflowDefinition.

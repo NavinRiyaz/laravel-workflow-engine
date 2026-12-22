@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
 use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\PublishWorkflowVersion;
+use NavinPrakash\LaravelWorkflow\Application\UseCases\ValidateWorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
@@ -30,6 +31,8 @@ it('persists a published workflow version through the application use case', fun
     $endId = PublicId::fromString((string) Str::uuid7());
 
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -62,8 +65,7 @@ it('persists a published workflow version through the application use case', fun
 
     $useCase = new PublishWorkflowVersion(
         $repository,
-        new GraphValidator,
-        new ActionHandlerRegistry,
+        new ValidateWorkflowVersion($repository, new GraphValidator, new ActionHandlerRegistry),
     );
 
     $useCase->execute($versionId);
@@ -86,6 +88,8 @@ it('rejects changes to an already published workflow graph', function (): void {
     $endId = PublicId::fromString((string) Str::uuid7());
 
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -163,6 +167,8 @@ it('persists a retired workflow version through its lifecycle', function (): voi
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -235,6 +241,8 @@ it('rejects modifications to a retired workflow graph', function (): void {
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -316,6 +324,8 @@ it('does not allow a retired workflow version to be published again', function (
     $endId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);
@@ -381,6 +391,8 @@ it('rejects publishing an invalid graph without domain validation', function ():
     $versionId = PublicId::fromString((string) Str::uuid7());
 
     WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => $definitionId->toString(),
         'status' => 'active',
     ]);

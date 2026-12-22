@@ -14,11 +14,14 @@ beforeEach(function (): void {
 
 it('loads workflow versions belonging to a definition', function (): void {
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => (string) Str::uuid7(),
         'status' => 'active',
     ]);
 
     $version = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => (string) Str::uuid7(),
         'workflow_definition_id' => $definition->id,
         'status' => 'draft',
@@ -39,11 +42,14 @@ use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\Workflo
 
 it('loads a workflow version with its definition, nodes and transitions', function (): void {
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => (string) Str::uuid7(),
         'status' => 'active',
     ]);
 
     $version = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => (string) Str::uuid7(),
         'workflow_definition_id' => $definition->id,
         'status' => 'draft',
@@ -88,11 +94,14 @@ it('loads a workflow version with its definition, nodes and transitions', functi
 
 it('loads incoming and outgoing transitions for a node', function (): void {
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => (string) Str::uuid7(),
         'status' => 'active',
     ]);
 
     $version = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => (string) Str::uuid7(),
         'workflow_definition_id' => $definition->id,
         'status' => 'draft',
@@ -153,11 +162,14 @@ it('loads incoming and outgoing transitions for a node', function (): void {
 
 it('loads source and target nodes for a transition', function (): void {
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => (string) Str::uuid7(),
         'status' => 'active',
     ]);
 
     $version = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => (string) Str::uuid7(),
         'workflow_definition_id' => $definition->id,
         'status' => 'draft',
@@ -198,17 +210,21 @@ it('loads source and target nodes for a transition', function (): void {
 
 it('prevents transitions from referencing nodes in another workflow version', function (): void {
     $definition = WorkflowDefinitionModel::query()->create([
+        'key' => testWorkflowKey(),
+        'name' => 'Test workflow',
         'public_id' => (string) Str::uuid7(),
         'status' => 'active',
     ]);
 
     $firstVersion = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => (string) Str::uuid7(),
         'workflow_definition_id' => $definition->id,
         'status' => 'draft',
     ]);
 
     $secondVersion = WorkflowVersionModel::query()->create([
+        'number' => testVersionNumber(),
         'public_id' => (string) Str::uuid7(),
         'workflow_definition_id' => $definition->id,
         'status' => 'draft',

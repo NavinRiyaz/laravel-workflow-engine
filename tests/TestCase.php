@@ -18,6 +18,9 @@ abstract class TestCase extends OrchestraTestCase
 
     protected function defineEnvironment($app): void
     {
+        // The web middleware group used by the API routes encrypts cookies.
+        $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
+
         $connection = getenv('WORKFLOW_TEST_DB_CONNECTION') ?: 'sqlite';
 
         if ($connection === 'sqlite') {
