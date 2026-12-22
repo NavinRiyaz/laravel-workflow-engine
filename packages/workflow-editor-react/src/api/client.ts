@@ -1,4 +1,4 @@
-import type { Problem, WorkflowLayout, WorkflowVersion } from '../types';
+import type { Problem, WorkflowLayout, WorkflowNode, WorkflowTransition, WorkflowVersion } from '../types';
 
 /** An API error, carrying the backend's Problem Details. */
 export class ApiError extends Error {
@@ -14,6 +14,10 @@ export class ApiError extends Error {
 export interface ApiClient {
   getVersion(versionId: string): Promise<WorkflowVersion>;
   getLayout(versionId: string): Promise<WorkflowLayout>;
+  saveGraph(versionId: string, revision: number, nodes: WorkflowNode[], transitions: WorkflowTransition[]): Promise<WorkflowVersion>;
+  saveLayout(versionId: string, layout: WorkflowLayout): Promise<WorkflowLayout>;
+  validate(versionId: string): Promise<{ valid: true }>;
+  publish(versionId: string): Promise<WorkflowVersion>;
 }
 
 /**
@@ -47,9 +51,20 @@ export function createApiClient(baseUrl: string): ApiClient {
     return body.data;
   }
 
+  const version = (versionId: string, path = ''): string => `/versions/${encodeURIComponent(versionId)}${path}`;
+
   return {
-    getVersion: (versionId) => request<WorkflowVersion>(`/versions/${encodeURIComponent(versionId)}`),
-    getLayout: (versionId) => request<WorkflowLayout>(`/versions/${encodeURIComponent(versionId)}/layout`),
+    getVersion: (versionId) => request<WorkflowVersion>(version(versionId)),
+    getLayout: (versionId) => request<WorkflowLayout>(version(versionId, '/layout')),
+    saveGraph: (versionId, revision, nodes, transitions) =>
+      request<WorkflowVersion>(version(versionId, '/graph'), {
+        method: 'PUT',
+        body: JSON.stringify({ revision, nodes, transitions }),
+      }),
+    saveLayout: (versionId, layout) =>
+      request<WorkflowLayout>(version(versionId, '/layout'), { method: 'PUT', body: JSON.stringify(layout) }),
+    validate: (versionId) => request<{ valid: true }>(version(versionId, '/validate'), { method: 'POST' }),
+    publish: (versionId) => request<WorkflowVersion>(version(versionId, '/publish'), { method: 'POST' }),
   };
 }
 

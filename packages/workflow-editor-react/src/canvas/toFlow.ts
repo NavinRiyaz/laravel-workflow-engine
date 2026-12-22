@@ -1,4 +1,4 @@
-import type { Edge, Node } from '@xyflow/react';
+import { Position as Side, type Edge, type Node } from '@xyflow/react';
 import type { Position, WorkflowLayout, WorkflowNode, WorkflowTransition, WorkflowVersion } from '../types';
 
 export interface NodeData extends Record<string, unknown> {
@@ -24,64 +24,120 @@ const TYPE_LABELS: Record<WorkflowNode['type'], string> = {
 export function toFlow(version: WorkflowVersion, layout: WorkflowLayout): { nodes: Node<NodeData>[]; edges: Edge<EdgeData>[] } {
   const fallback = autoLayout(version);
 
-  const nodes = version.nodes.map((node): Node<NodeData> => ({
+  return {
+    nodes: version.nodes.map((node) => flowNode(node, layout.nodes[node.id] ?? fallback[node.id] ?? { x: 0, y: 0 })),
+    edges: version.transitions.map(flowEdge),
+  };
+}
+
+export function flowNode(node: WorkflowNode, position: Position): Node<NodeData> {
+  return {
     id: node.id,
     type: flowNodeType(node),
-    position: layout.nodes[node.id] ?? fallback[node.id] ?? { x: 0, y: 0 },
+    position,
+    // Connect on the left and right, matching the left-to-right layout.
+    sourcePosition: Side.Right,
+    targetPosition: Side.Left,
+    // The graph needs its start node; the palette cannot add another.
+    deletable: node.type !== 'core.start',
     data: { label: nodeLabel(node), workflowNode: node },
-  }));
+  };
+}
 
-  const edges = version.transitions.map((transition): Edge<EdgeData> => {
-    const label = edgeLabel(transition);
+export function flowEdge(transition: WorkflowTransition): Edge<EdgeData> {
+  const label = edgeLabel(transition);
 
-    return {
-      id: transition.id,
-      source: transition.source,
-      target: transition.target,
-      ...(label === undefined ? {} : { label }),
-      data: { transition },
-    };
-  });
+  return {
+    id: transition.id,
+    source: transition.source,
+    target: transition.target,
+    ...(label === undefined ? {} : { label }),
+    data: { transition },
+  };
+}
 
-  return { nodes, edges };
+/** Read the graph back from the canvas, as the API saves it. */
+export function fromFlow(nodes: Node<NodeData>[], edges: Edge<EdgeData>[]): { nodes: WorkflowNode[]; transitions: WorkflowTransition[] } {
+  return {
+    nodes: nodes.map((node) => node.data.workflowNode),
+    transitions: edges.map((edge): WorkflowTransition => ({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      type: edge.data?.transition.type ?? 'exclusive',
+      configuration: edge.data?.transition.configuration ?? {},
+    })),
+  };
+}
+
+/** The layout of the canvas, as the API saves it. */
+export function layoutOf(nodes: Node<NodeData>[], viewport: WorkflowLayout['viewport']): WorkflowLayout {
+  return {
+    nodes: Object.fromEntries(nodes.map((node) => [node.id, { x: node.position.x, y: node.position.y }])),
+    viewport,
+  };
 }
 
 /**
- * Place nodes in left-to-right columns by their distance from the start
- * node. Used only for nodes without a saved position (ADR-079).
+ * Place nodes in left-to-right columns by their longest path from the start
+ * node, so every connection points forward. Used only for nodes without a
+ * saved position (ADR-079).
  */
 export function autoLayout(version: WorkflowVersion): Record<string, Position> {
   const depth = new Map<string, number>();
-  const outgoing = new Map<string, string[]>();
+  // Loops point back by design; following them would stretch the layout.
+  const forward = version.transitions.filter((transition) => !('max_iterations' in transition.configuration));
 
-  for (const transition of version.transitions) {
-    outgoing.set(transition.source, [...(outgoing.get(transition.source) ?? []), transition.target]);
-  }
+  version.nodes.filter((node) => node.type === 'core.start').forEach((node) => depth.set(node.id, 0));
 
-  const queue = version.nodes.filter((node) => node.type === 'core.start').map((node) => node.id);
-  queue.forEach((id) => depth.set(id, 0));
+  // One pass per node is enough for any path, and still ends if an
+  // unfinished draft contains a cycle.
+  for (let pass = 0; pass < version.nodes.length; pass++) {
+    for (const { source, target } of forward) {
+      const sourceDepth = depth.get(source);
 
-  // Breadth-first, so loops back to earlier nodes never move them.
-  while (queue.length > 0) {
-    const id = queue.shift() as string;
-
-    for (const target of outgoing.get(id) ?? []) {
-      if (!depth.has(target)) {
-        depth.set(target, (depth.get(id) ?? 0) + 1);
-        queue.push(target);
+      if (sourceDepth !== undefined && sourceDepth + 1 > (depth.get(target) ?? -1)) {
+        depth.set(target, Math.min(sourceDepth + 1, version.nodes.length));
       }
     }
   }
 
-  const rowsUsed = new Map<number, number>();
+  // Unreachable nodes go in one column after the rest.
+  const lastColumn = Math.max(0, ...depth.values()) + 1;
+  const columnOf = (id: string): number => depth.get(id) ?? lastColumn;
+  const ordered = [...version.nodes].sort((a, b) => columnOf(a.id) - columnOf(b.id));
+
+  // Each branch of a node gets its own row, so a connection that skips a
+  // column does not run behind the nodes in between.
+  const preferredRow = new Map<string, number>();
+
+  for (const node of ordered) {
+    const row = preferredRow.get(node.id) ?? 0;
+    preferredRow.set(node.id, row);
+
+    forward
+      .filter((transition) => transition.source === node.id)
+      .forEach((transition, branch) => {
+        if (!preferredRow.has(transition.target)) {
+          preferredRow.set(transition.target, row + branch);
+        }
+      });
+  }
+
+  const usedRows = new Map<number, Set<number>>();
   const positions: Record<string, Position> = {};
 
-  for (const node of version.nodes) {
-    // Unreachable nodes go in one column after the rest.
-    const column = depth.get(node.id) ?? Math.max(0, ...depth.values()) + 1;
-    const row = rowsUsed.get(column) ?? 0;
-    rowsUsed.set(column, row + 1);
+  for (const node of ordered) {
+    const column = columnOf(node.id);
+    const used = usedRows.get(column) ?? new Set<number>();
+    let row = preferredRow.get(node.id) ?? 0;
 
+    while (used.has(row)) {
+      row++;
+    }
+
+    used.add(row);
+    usedRows.set(column, used);
     positions[node.id] = { x: column * COLUMN_WIDTH, y: row * ROW_HEIGHT };
   }
 

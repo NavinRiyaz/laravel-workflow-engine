@@ -1,0 +1,222 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyLayout, reviewVersion } from './test/fixtures';
+import type { WorkflowVersion } from './types';
+import { WorkflowEditor } from './WorkflowEditor';
+
+interface Call {
+  method: string;
+  url: string;
+  body: unknown;
+}
+
+let calls: Call[];
+
+/** A fake API: GETs return the fixtures; writes return the given responses. */
+function stubApi(version: WorkflowVersion, writes: Record<string, [number, unknown]> = {}): void {
+  calls = [];
+
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    const method = init.method ?? 'GET';
+    calls.push({ method, url, body: init.body === undefined ? undefined : JSON.parse(String(init.body)) });
+
+    if (method === 'GET') {
+      const body = url.endsWith('/layout') ? emptyLayout() : version;
+
+      return new Response(JSON.stringify({ data: body }), { status: 200 });
+    }
+
+    const [status, body] = writes[`${method} ${url}`] ?? [200, { data: version }];
+
+    return new Response(JSON.stringify(body), { status });
+  }));
+}
+
+async function openEditor(version = reviewVersion()) {
+  const user = userEvent.setup();
+  render(<WorkflowEditor apiBaseUrl="/api" versionId={version.id} />);
+  await screen.findByText('Human task');
+
+  return user;
+}
+
+const button = (name: string) => screen.getByRole('button', { name });
+
+beforeEach(() => {
+  vi.stubGlobal('confirm', vi.fn(() => true));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('editing a draft', () => {
+  it('adds a node and marks the draft as changed', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    expect(button('Save').hasAttribute('disabled')).toBe(true);
+
+    await user.click(button('+ Action'));
+
+    expect(screen.getAllByText('Action')).toHaveLength(2); // the node and the panel heading
+    expect(screen.getByText('Unsaved changes')).toBeDefined();
+    expect(button('Save').hasAttribute('disabled')).toBe(false);
+    // The backend checks the saved draft, so these wait for a save.
+    expect(button('Validate').hasAttribute('disabled')).toBe(true);
+    expect(button('Publish').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('edits a node in the properties panel and saves the graph, then the layout', async () => {
+    const version = reviewVersion();
+    stubApi(version, { 'PUT /api/versions/version-1/graph': [200, { data: { ...version, revision: 3 } }] });
+    const user = await openEditor(version);
+
+    await user.click(button('+ Action'));
+    const panel = screen.getByRole('complementary', { name: 'Properties' });
+    await user.type(within(panel).getByLabelText('Action ID'), 'documents.archive');
+    await user.click(button('Save'));
+
+    expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Saved.');
+    const writes = calls.filter((call) => call.method === 'PUT');
+    expect(writes.map((call) => call.url)).toEqual(['/api/versions/version-1/graph', '/api/versions/version-1/layout']);
+
+    const graph = writes[0]?.body as { revision: number; nodes: Array<{ id: string; type: string; configuration: unknown }> };
+    expect(graph.revision).toBe(2);
+    expect(graph.nodes).toHaveLength(5);
+    expect(graph.nodes[4]).toMatchObject({ type: 'core.action', configuration: { action: 'documents.archive' } });
+    expect(graph.nodes[4]?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+
+    const layout = writes[1]?.body as { nodes: Record<string, unknown> };
+    expect(Object.keys(layout.nodes)).toContain(graph.nodes[4]?.id);
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
+
+  it('sends the next save with the revision the backend returned', async () => {
+    const version = reviewVersion();
+    stubApi(version, { 'PUT /api/versions/version-1/graph': [200, { data: { ...version, revision: 7 } }] });
+    const user = await openEditor(version);
+
+    await user.click(button('+ End'));
+    await user.click(button('Save'));
+    await screen.findByText('Saved.');
+    await user.click(button('+ End'));
+    await user.click(button('Save'));
+
+    await waitFor(() => expect(calls.filter((call) => call.url.endsWith('/graph'))).toHaveLength(2));
+    const graphSaves = calls.filter((call) => call.url.endsWith('/graph'));
+    expect((graphSaves[1]?.body as { revision: number }).revision).toBe(7);
+  });
+
+  it('blocks saving while a JSON box holds invalid JSON', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    await user.click(button('+ Human task'));
+    const assignees = screen.getByLabelText('Assignees (JSON)');
+    await user.click(assignees);
+    await user.paste('[{"type": "role"');
+
+    expect(screen.getByText('This is not valid JSON.')).toBeDefined();
+    expect(button('Save').hasAttribute('disabled')).toBe(true);
+
+    await user.paste(', "id": "clerk"}]');
+
+    expect(screen.queryByText('This is not valid JSON.')).toBeNull();
+    expect(button('Save').hasAttribute('disabled')).toBe(false);
+  });
+
+  it('writes human task outcomes as a list', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    await user.click(button('+ Human task'));
+    await user.type(screen.getByLabelText('Outcomes (comma-separated)'), 'approved, rejected,');
+    await user.click(button('Save'));
+
+    await screen.findByText('Saved.');
+    const graph = calls.find((call) => call.url.endsWith('/graph'))?.body as { nodes: Array<{ configuration: unknown }> };
+    expect(graph.nodes[4]?.configuration).toEqual({ outcomes: ['approved', 'rejected'] });
+  });
+
+  it('deletes the selected node', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    await user.click(button('+ Action'));
+    await user.click(button('Delete'));
+
+    await waitFor(() => expect(screen.queryAllByText('Action')).toHaveLength(0));
+    expect(screen.getByText('Select a node or connection to see its properties.')).toBeDefined();
+  });
+
+  it('shows the backend message when a save is rejected', async () => {
+    stubApi(reviewVersion(), {
+      'PUT /api/versions/version-1/graph': [422, { detail: 'A human task must list its outcomes.', code: 'invalid_workflow_graph' }],
+    });
+    const user = await openEditor();
+
+    await user.click(button('+ Human task'));
+    await user.click(button('Save'));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('A human task must list its outcomes.');
+    expect(screen.getByText('Unsaved changes')).toBeDefined();
+    expect(calls.some((call) => call.url.endsWith('/layout') && call.method === 'PUT')).toBe(false);
+  });
+
+  it('offers a reload after someone else saved first', async () => {
+    stubApi(reviewVersion(), {
+      'PUT /api/versions/version-1/graph': [409, { detail: 'The draft was changed by someone else.', code: 'workflow_version_conflict' }],
+    });
+    const user = await openEditor();
+
+    await user.click(button('+ End'));
+    await user.click(button('Save'));
+    await user.click(await screen.findByRole('button', { name: 'Reload' }));
+
+    expect(window.confirm).toHaveBeenCalledWith('Reload the saved version? Your unsaved changes will be lost.');
+    await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(4));
+    expect(await screen.findByText('Human task')).toBeDefined();
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
+
+  it('validates and publishes a saved draft, which then becomes read-only', async () => {
+    const version = reviewVersion();
+    stubApi(version, {
+      'POST /api/versions/version-1/validate': [200, { data: { valid: true } }],
+      'POST /api/versions/version-1/publish': [200, { data: { ...version, status: 'published' } }],
+    });
+    const user = await openEditor(version);
+
+    await user.click(button('Validate'));
+    expect(await screen.findByText('The draft is valid and can be published.')).toBeDefined();
+
+    await user.click(button('Publish'));
+
+    expect(await screen.findByText('Version 3 is published.')).toBeDefined();
+    expect(screen.getByText('published')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ Action' })).toBeNull();
+  });
+
+  it('does not publish when the confirmation is declined', async () => {
+    stubApi(reviewVersion());
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    const user = await openEditor();
+
+    await user.click(button('Publish'));
+
+    expect(calls.some((call) => call.url.endsWith('/publish'))).toBe(false);
+  });
+});
+
+describe('a published version', () => {
+  it('is shown without editing controls', async () => {
+    stubApi({ ...reviewVersion(), status: 'published' });
+    await openEditor({ ...reviewVersion(), status: 'published' });
+
+    expect(screen.queryByRole('group', { name: 'Add a node' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+});

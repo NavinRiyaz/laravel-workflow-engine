@@ -47,6 +47,6 @@ describe('WorkflowEditor', () => {
 
     render(<WorkflowEditor apiBaseUrl="/api" versionId="version-1" />);
 
-    expect((await screen.findByRole('alert')).textContent).toContain('could not be loaded');
+    expect((await screen.findByRole('alert')).textContent).toContain('Check your connection');
   });
 });

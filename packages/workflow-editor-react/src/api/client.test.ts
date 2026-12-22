@@ -59,3 +59,34 @@ describe('createApiClient', () => {
     expect(error.problem).toMatchObject({ status: 500, code: 'http_error' });
   });
 });
+
+describe('writing through the client', () => {
+  it('saves a graph with its revision as JSON', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { data: { id: 'v1', revision: 3 } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const saved = await createApiClient('/api').saveGraph('v1', 2, [], []);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(saved).toEqual({ id: 'v1', revision: 3 });
+    expect(url).toBe('/api/versions/v1/graph');
+    expect(init.method).toBe('PUT');
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    expect(JSON.parse(String(init.body))).toEqual({ revision: 2, nodes: [], transitions: [] });
+  });
+
+  it('validates and publishes with POST requests', async () => {
+    // A response body can be read once, so each call gets a new one.
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => jsonResponse(200, { data: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = createApiClient('/api');
+
+    await client.validate('v1');
+    await client.publish('v1');
+
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, (init as RequestInit).method])).toEqual([
+      ['/api/versions/v1/validate', 'POST'],
+      ['/api/versions/v1/publish', 'POST'],
+    ]);
+  });
+});
