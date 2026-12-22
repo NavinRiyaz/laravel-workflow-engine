@@ -31,4 +31,22 @@ return [
         'max_attempts' => 3,
     ],
 
+    'outbox' => [
+        /*
+         * Messages delivered per batch by workflow:dispatch-outbox.
+         */
+        'batch_size' => 100,
+
+        /*
+         * How long a dispatcher owns a message. A failed message
+         * is retried after its reservation expires.
+         */
+        'reservation_seconds' => 60,
+
+        /*
+         * Delivery attempts before a message is left for inspection.
+         */
+        'max_attempts' => 5,
+    ],
+
 ];

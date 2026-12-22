@@ -49,6 +49,8 @@ return new class extends Migration
             $table->json('payload');
             $table->timestamp('occurred_at');
             $table->timestamp('dispatched_at')->nullable();
+            // Set while a dispatcher delivers the message; retried once it passes.
+            $table->timestamp('reserved_until')->nullable();
             $table->unsignedInteger('attempts')->default(0);
             $table->text('last_error')->nullable();
             $table->timestamp('created_at')->nullable();

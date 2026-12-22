@@ -1023,6 +1023,34 @@ The following rules apply:
    (ARCHITECTURE §15) are added with those features.
 7. Delivery from the outbox after commit is a separate step.
 
+### ADR-073 — Outbox delivery v1
+
+**Status:** Accepted
+
+Implements the delivery half of ADR-034 and ADR-066.
+
+The following rules apply:
+
+1. The host schedules the `workflow:dispatch-outbox` command. It delivers
+   pending outbox messages in batches until none are left.
+2. Each message is dispatched as the Laravel event `WorkflowEvent`. Hosts
+   listen to that one class and check its `type()`; new event types need no
+   new classes.
+3. A dispatcher reserves a batch in a short transaction, selecting rows
+   with `FOR UPDATE SKIP LOCKED` and setting `reserved_until`. Listeners run
+   after that transaction commits, never inside it.
+4. A delivered message is marked with `dispatched_at`. A failed message
+   counts the attempt, stores the exception class and message (at most 1,000
+   characters) in `last_error`, and is retried after its reservation
+   expires. The outbox is operational data, unlike permanent history
+   (ADR-072).
+5. After `outbox.max_attempts` attempts a message is left for inspection,
+   and the command reports how many are left.
+6. Delivery is at-least-once. If a listener fails, listeners that already
+   ran see the event again on retry, so listeners must be idempotent.
+   Slow work belongs in queued listeners.
+7. Webhooks and pruning of dispatched messages are separate steps.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

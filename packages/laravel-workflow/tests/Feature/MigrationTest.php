@@ -330,6 +330,7 @@ it('creates history and outbox tables with expected columns', function (): void 
             'payload',
             'occurred_at',
             'dispatched_at',
+            'reserved_until',
             'attempts',
             'last_error',
             'created_at',

@@ -702,6 +702,7 @@ Initial domain events:
 Workflow state, audit history and outbox records must commit in the same database transaction.
 
 The events recorded so far and how they are stored are defined in ADR-072.
+How they are delivered after commit is defined in ADR-073.
 
 The dispatcher publishes events after commit. Workflow state, relevant
 history and outbox records are committed atomically. External side effects

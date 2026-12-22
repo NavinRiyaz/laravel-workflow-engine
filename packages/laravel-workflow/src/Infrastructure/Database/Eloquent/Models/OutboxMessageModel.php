@@ -13,6 +13,7 @@ use Carbon\CarbonImmutable;
  * @property-read array<string, mixed> $payload
  * @property-read CarbonImmutable $occurred_at
  * @property-read CarbonImmutable|null $dispatched_at
+ * @property-read CarbonImmutable|null $reserved_until
  * @property-read int $attempts
  * @property-read string|null $last_error
  */
@@ -36,6 +37,7 @@ class OutboxMessageModel extends WorkflowModel
             'payload' => 'array',
             'occurred_at' => 'immutable_datetime',
             'dispatched_at' => 'immutable_datetime',
+            'reserved_until' => 'immutable_datetime',
         ];
     }
 }
