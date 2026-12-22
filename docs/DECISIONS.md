@@ -968,6 +968,33 @@ Who receives the resubmitted task (ADR-064) is decided with assignment.
 Recording returns and resubmissions as distinct history events (ADR-024)
 is delivered with the history model.
 
+### ADR-071 — Controlled loops
+
+**Status:** Accepted
+
+A workflow can send work back to an earlier node only through a transition
+configured as a loop (ADR-013).
+
+The following rules apply:
+
+1. A transition becomes a loop by declaring `"max_iterations"` in its
+   configuration: a whole number from 1 to 100. The loop can be followed
+   exactly that many times in one workflow instance.
+2. Cycle detection ignores loop transitions. Every cycle must pass through
+   a loop transition; other cycles are rejected.
+3. A loop must be selected by a human-task outcome (ADR-068) or by a
+   condition (ADR-069). An unconditional loop is rejected.
+4. A loop's target must be able to reach its source, so it points back to
+   an earlier node.
+5. Each node execution records the transition that led to it
+   (`entered_via_transition_id`). The number of times a loop was followed is
+   counted from these records, so nested loops are counted separately.
+6. When a loop has reached its limit, a human task refuses that outcome and
+   keeps waiting, so another outcome must be chosen. A loop selected by a
+   condition fails the workflow with a routing error (ADR-067).
+7. Every pass creates new node executions and earlier passes are preserved
+   (ADR-012).
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

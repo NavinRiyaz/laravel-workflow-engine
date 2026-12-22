@@ -465,6 +465,8 @@ Supported cycles must use explicit return or loop mechanisms with:
 - New node execution identities.
 - Preserved iteration history.
 
+Loop transitions, their limits and their validation are defined in ADR-071.
+
 ## 10. Conditional rule architecture
 
 The engine uses declarative JSON rules and registered PHP condition handlers.

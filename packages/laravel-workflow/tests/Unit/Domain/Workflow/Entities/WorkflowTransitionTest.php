@@ -153,3 +153,20 @@ it('returns the configured condition rule', function (array $configuration, ?arr
     'missing' => [[], null],
     'not a rule' => [['condition' => 'approved'], null],
 ]);
+
+it('reads its loop configuration', function (array $configuration, bool $isLoop, ?int $maxIterations): void {
+    $transition = new WorkflowTransition(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000221'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000222'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000223'),
+        TransitionType::Exclusive,
+        $configuration,
+    );
+
+    expect($transition->isLoop())->toBe($isLoop)
+        ->and($transition->maxIterations())->toBe($maxIterations);
+})->with([
+    'loop' => [['max_iterations' => 3], true, 3],
+    'loop with an invalid limit' => [['max_iterations' => '3'], true, null],
+    'not a loop' => [[], false, null],
+]);

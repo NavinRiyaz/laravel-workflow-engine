@@ -74,4 +74,23 @@ final readonly class WorkflowTransition
 
         return is_array($condition) ? $condition : null;
     }
+
+    /**
+     * Whether this transition is a configured loop back to an earlier node (ADR-071).
+     */
+    public function isLoop(): bool
+    {
+        return array_key_exists('max_iterations', $this->configuration());
+    }
+
+    /**
+     * How many times this loop transition may be followed in one workflow
+     * instance, or null when not configured as a whole number.
+     */
+    public function maxIterations(): ?int
+    {
+        $maxIterations = $this->configuration()['max_iterations'] ?? null;
+
+        return is_int($maxIterations) ? $maxIterations : null;
+    }
 }

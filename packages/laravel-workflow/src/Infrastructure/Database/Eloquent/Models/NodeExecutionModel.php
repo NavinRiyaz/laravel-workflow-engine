@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property-read int $workflow_version_id
  * @property-read int $workflow_node_id
  * @property-read string $status
+ * @property-read int|null $entered_via_transition_id
  * @property-read WorkflowInstanceModel|null $workflowInstance
  * @property array<string, mixed>|null $output
  * @property-read WorkflowNodeModel|null $workflowNode

@@ -19,6 +19,7 @@ use NavinPrakash\LaravelWorkflow\Application\Enums\ExecutionResultStatus;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowNotReturned;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
@@ -30,6 +31,7 @@ use NavinPrakash\LaravelWorkflow\Domain\Execution\ValueObjects\ExecutionContext;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowTransition;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\TransitionType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Services\TransitionSelector;
@@ -566,6 +568,17 @@ final readonly class WorkflowExecutionService
             throw InvalidHumanTaskOutcome::forOutcome($outcome);
         }
 
+        // Refuse a loop outcome at its limit before changing anything (ADR-071).
+        $outcomeTransition = array_find(
+            $version->transitions(),
+            fn (WorkflowTransition $transition): bool => $transition->sourceNodeId()->equals($node->id())
+                && $transition->outcome() === $outcome,
+        );
+
+        if ($outcomeTransition !== null && $this->hasReachedLoopLimit($state, $outcomeTransition)) {
+            throw LoopLimitReached::forOutcome($outcome);
+        }
+
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
 
         // Keep earlier output, such as a resubmission record, next to the decision.
@@ -807,12 +820,22 @@ final readonly class WorkflowExecutionService
             );
         }
 
+        if ($this->hasReachedLoopLimit($state, $transition)) {
+            $this->rejectUnsupportedTransition(
+                $state,
+                $token,
+                'The workflow loop transition has reached its iteration limit.',
+                $claimId,
+            );
+        }
+
         $token->moveTo($target->id());
 
         $nextNodeExecution = NodeExecution::create(
             id: $this->identifierGenerator->generate(),
             workflowInstanceId: $state->instance()->id(),
             workflowNodeId: $target->id(),
+            enteredViaTransitionId: $transition->id(),
         );
 
         $nextState = $state->withNodeExecution($nextNodeExecution);
@@ -826,6 +849,27 @@ final readonly class WorkflowExecutionService
             tokenId: $token->id(),
             claimId: $claimId,
         );
+    }
+
+    /**
+     * Whether a loop transition was already followed as often as it allows (ADR-071).
+     */
+    private function hasReachedLoopLimit(
+        ExecutionState $state,
+        WorkflowTransition $transition,
+    ): bool {
+        $maxIterations = $transition->maxIterations();
+
+        if ($maxIterations === null) {
+            return false;
+        }
+
+        $timesFollowed = count(array_filter(
+            $state->nodeExecutions(),
+            fn (NodeExecution $execution): bool => $execution->enteredViaTransitionId()?->equals($transition->id()) === true,
+        ));
+
+        return $timesFollowed >= $maxIterations;
     }
 
     private function applyContextResult(

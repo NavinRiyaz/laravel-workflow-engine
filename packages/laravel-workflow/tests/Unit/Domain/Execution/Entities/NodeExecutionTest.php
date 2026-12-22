@@ -182,3 +182,26 @@ it('does not cancel a returned node execution', function (): void {
     expect(fn () => $execution->cancel())
         ->toThrow(DomainException::class);
 });
+
+it('records the transition it was entered through', function (): void {
+    $transitionId = PublicId::fromString((string) Uuid::v7());
+
+    $created = NodeExecution::create(
+        id: PublicId::fromString((string) Uuid::v7()),
+        workflowInstanceId: PublicId::fromString((string) Uuid::v7()),
+        workflowNodeId: PublicId::fromString((string) Uuid::v7()),
+        enteredViaTransitionId: $transitionId,
+    );
+
+    $reconstituted = NodeExecution::reconstitute(
+        id: $created->id(),
+        workflowInstanceId: $created->workflowInstanceId(),
+        workflowNodeId: $created->workflowNodeId(),
+        status: NodeExecutionStatus::Pending,
+        enteredViaTransitionId: $transitionId,
+    );
+
+    expect($created->enteredViaTransitionId()?->equals($transitionId))->toBeTrue()
+        ->and($reconstituted->enteredViaTransitionId()?->equals($transitionId))->toBeTrue()
+        ->and(createNodeExecution()->enteredViaTransitionId())->toBeNull();
+});

@@ -14,6 +14,7 @@ use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionResult;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionTokenOwnershipException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowNotReturned;
 use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Application\Services\WorkflowExecutionService;
@@ -2185,4 +2186,184 @@ it('cancels a returned workflow', function (): void {
         ->toBe(ExecutionTokenStatus::Cancelled)
         ->and($state->nodeExecutions()[1]->status())
         ->toBe(NodeExecutionStatus::Returned);
+});
+
+/**
+ * Publish a chain of human tasks. Each task is "approved" to the next task
+ * (or the end); each loop adds an outcome that sends work back.
+ *
+ * @param  list<array{from: int, to: int, outcome: string, max: int}>  $loops
+ * @return array{versionId: PublicId, taskIds: list<PublicId>, loopIds: list<PublicId>}
+ */
+function publishReviewChain(int $taskCount, array $loops): array
+{
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+    $taskIds = [];
+
+    for ($index = 0; $index < $taskCount; $index++) {
+        $taskIds[] = PublicId::fromString((string) Str::uuid7());
+    }
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    foreach ($taskIds as $index => $taskId) {
+        $loopOutcomes = array_column(array_filter($loops, fn (array $loop): bool => $loop['from'] === $index), 'outcome');
+
+        $version->addNode(new WorkflowNode($taskId, NodeType::humanTask(), [
+            'outcomes' => ['approved', ...$loopOutcomes],
+        ]));
+    }
+
+    $addTransition = function (PublicId $source, PublicId $target, array $configuration) use ($version): PublicId {
+        $id = PublicId::fromString((string) Str::uuid7());
+
+        $version->addTransition(new WorkflowTransition($id, $source, $target, TransitionType::Exclusive, $configuration));
+
+        return $id;
+    };
+
+    $addTransition($startId, $taskIds[0], []);
+
+    foreach ($taskIds as $index => $taskId) {
+        $addTransition($taskId, $taskIds[$index + 1] ?? $endId, ['outcome' => 'approved']);
+    }
+
+    $loopIds = array_map(
+        fn (array $loop): PublicId => $addTransition($taskIds[$loop['from']], $taskIds[$loop['to']], [
+            'outcome' => $loop['outcome'],
+            'max_iterations' => $loop['max'],
+        ]),
+        $loops,
+    );
+
+    $repository = app(WorkflowVersionRepository::class);
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    return ['versionId' => $versionId, 'taskIds' => $taskIds, 'loopIds' => $loopIds];
+}
+
+it('follows a loop exactly as many times as it is configured to', function (int $maxIterations): void {
+    $workflow = publishReviewChain(2, [['from' => 1, 'to' => 0, 'outcome' => 'send_back', 'max' => $maxIterations]]);
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+    $service = app(WorkflowExecutionService::class);
+
+    $service->completeHumanTask($instanceId, 'approved', 'clerk:1');
+
+    for ($iteration = 1; $iteration <= $maxIterations; $iteration++) {
+        $state = $service->completeHumanTask($instanceId, 'send_back', 'director:1');
+
+        expect($state->executionTokens()[0]->currentWorkflowNodeId()->equals($workflow['taskIds'][0]))->toBeTrue();
+
+        $service->completeHumanTask($instanceId, 'approved', 'clerk:1');
+    }
+
+    expect(fn () => $service->completeHumanTask($instanceId, 'send_back', 'director:1'))
+        ->toThrow(LoopLimitReached::class);
+
+    $state = app(ExecutionRepository::class)->findById($instanceId);
+
+    $loopEntries = array_filter(
+        $state->nodeExecutions(),
+        fn ($execution): bool => $execution->enteredViaTransitionId()?->equals($workflow['loopIds'][0]) === true,
+    );
+
+    expect($state->instance()->status())->toBe(WorkflowInstanceStatus::Waiting)
+        ->and($state->executionTokens()[0]->currentWorkflowNodeId()->equals($workflow['taskIds'][1]))->toBeTrue()
+        ->and($loopEntries)->toHaveCount($maxIterations);
+
+    $state = $service->completeHumanTask($instanceId, 'approved', 'director:1');
+
+    expect($state->instance()->status())->toBe(WorkflowInstanceStatus::Completed);
+})->with([
+    'limit of 2' => [2],
+    'limit of 3' => [3],
+]);
+
+it('counts nested loops separately', function (): void {
+    $workflow = publishReviewChain(3, [
+        ['from' => 2, 'to' => 1, 'outcome' => 'back_to_second', 'max' => 1],
+        ['from' => 2, 'to' => 0, 'outcome' => 'back_to_first', 'max' => 1],
+    ]);
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+    $service = app(WorkflowExecutionService::class);
+
+    $service->completeHumanTask($instanceId, 'approved', 'user:1');
+    $service->completeHumanTask($instanceId, 'approved', 'user:2');
+
+    // The outer loop re-enters the second task on its normal path ...
+    $service->completeHumanTask($instanceId, 'back_to_first', 'user:3');
+    $service->completeHumanTask($instanceId, 'approved', 'user:1');
+    $service->completeHumanTask($instanceId, 'approved', 'user:2');
+
+    // ... which must not use up the inner loop's single iteration.
+    $state = $service->completeHumanTask($instanceId, 'back_to_second', 'user:3');
+
+    expect($state->executionTokens()[0]->currentWorkflowNodeId()->equals($workflow['taskIds'][1]))->toBeTrue();
+});
+
+it('fails the workflow when a conditional loop reaches its limit', function (): void {
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $verifyId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($verifyId, NodeType::action(), ['action' => 'tests.verify_documents']));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(PublicId::fromString((string) Str::uuid7()), $startId, $verifyId, TransitionType::Exclusive, []));
+    $version->addTransition(new WorkflowTransition(PublicId::fromString((string) Str::uuid7()), $verifyId, $verifyId, TransitionType::Exclusive, [
+        'condition' => ['field' => 'documents_verified', 'operator' => 'equals', 'value' => false],
+        'max_iterations' => 2,
+    ]));
+    $version->addTransition(new WorkflowTransition(PublicId::fromString((string) Str::uuid7()), $verifyId, $endId, TransitionType::Fallback, []));
+
+    $repository = app(WorkflowVersionRepository::class);
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    // Verification never succeeds, so the loop keeps being chosen.
+    app(ActionHandlerRegistry::class)->register('tests.verify_documents', new class implements ActionHandler
+    {
+        public function handle(ExecutionInput $input): ExecutionResult
+        {
+            return ExecutionResult::completed(contextData: ['documents_verified' => false]);
+        }
+    });
+
+    $service = app(WorkflowExecutionService::class);
+    $state = $service->start($versionId, 'application', '9101');
+
+    expect(fn () => $service->run($state->instance()->id()))
+        ->toThrow(LogicException::class, 'The workflow loop transition has reached its iteration limit.');
+
+    $state = app(ExecutionRepository::class)->findById($state->instance()->id());
+
+    $verifications = array_filter(
+        $state->nodeExecutions(),
+        fn ($execution): bool => $execution->workflowNodeId()->equals($verifyId),
+    );
+
+    expect($state->instance()->status())->toBe(WorkflowInstanceStatus::Failed)
+        ->and($verifications)->toHaveCount(3);
 });

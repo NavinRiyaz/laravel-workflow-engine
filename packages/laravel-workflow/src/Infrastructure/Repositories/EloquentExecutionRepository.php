@@ -26,6 +26,7 @@ use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\Executi
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\NodeExecutionModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowInstanceModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowNodeModel;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowTransitionModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowVersionModel;
 
 final class EloquentExecutionRepository implements ExecutionRepository
@@ -137,6 +138,12 @@ final class EloquentExecutionRepository implements ExecutionRepository
         $nodeIds = $this->nodeIdMap((int) $version->getKey());
         $nodeExecutions = [];
 
+        /** @var array<int, string> $transitionPublicIds */
+        $transitionPublicIds = WorkflowTransitionModel::query()
+            ->where('workflow_version_id', $version->getKey())
+            ->pluck('public_id', 'id')
+            ->all();
+
         foreach (
             NodeExecutionModel::query()
                 ->where('workflow_instance_id', $instance->getKey())
@@ -156,6 +163,14 @@ final class EloquentExecutionRepository implements ExecutionRepository
                     (string) $nodeExecutionModel->status
                 ),
                 output: $nodeExecutionModel->output ?? [],
+                enteredViaTransitionId: $nodeExecutionModel->entered_via_transition_id === null
+                    ? null
+                    : PublicId::fromString(
+                        $transitionPublicIds[$nodeExecutionModel->entered_via_transition_id]
+                            ?? throw new LogicException(
+                                'A node execution references a transition outside its workflow version.'
+                            ),
+                    ),
             );
         }
 
@@ -1014,11 +1029,24 @@ final class EloquentExecutionRepository implements ExecutionRepository
             return;
         }
 
+        $enteredViaTransitionId = null;
+        $enteredVia = $nodeExecution->enteredViaTransitionId();
+
+        if ($enteredVia !== null) {
+            $enteredViaTransitionId = WorkflowTransitionModel::query()
+                ->where('workflow_version_id', $workflowVersionId)
+                ->where('public_id', $enteredVia->toString())
+                ->value('id') ?? throw new LogicException(
+                    'A node execution references a transition outside its workflow version.'
+                );
+        }
+
         NodeExecutionModel::query()->create([
             'public_id' => $nodeExecution->id()->toString(),
             'workflow_instance_id' => $instance->getKey(),
             'workflow_version_id' => $workflowVersionId,
             'workflow_node_id' => $nodeId,
+            'entered_via_transition_id' => $enteredViaTransitionId,
             'status' => $nodeExecution->status()->value,
             'output' => $nodeExecution->output(),
         ]);

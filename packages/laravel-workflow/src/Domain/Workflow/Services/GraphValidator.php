@@ -12,6 +12,8 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\GraphValidationRes
 
 final class GraphValidator
 {
+    private const MAX_LOOP_ITERATIONS = 100;
+
     public function __construct(
         private readonly GraphFingerprint $fingerprinter = new GraphFingerprint,
         private readonly ConditionEvaluator $conditions = new ConditionEvaluator,
@@ -21,6 +23,13 @@ final class GraphValidator
     {
         /** @var array<string, list<string>> $adjacencyList */
         $adjacencyList = [];
+
+        /**
+         * The graph without loop transitions; it must have no cycles (ADR-071).
+         *
+         * @var array<string, list<string>> $forwardList
+         */
+        $forwardList = [];
 
         /** @var array<string, int> $incomingCounts */
         $incomingCounts = [];
@@ -35,6 +44,7 @@ final class GraphValidator
             $nodeId = $node->id()->toString();
 
             $adjacencyList[$nodeId] = [];
+            $forwardList[$nodeId] = [];
             $incomingCounts[$nodeId] = 0;
 
             if ($node->type()->isStart()) {
@@ -58,17 +68,23 @@ final class GraphValidator
 
             $adjacencyList[$sourceId][] = $targetId;
             $incomingCounts[$targetId]++;
+
+            if (! $transition->isLoop()) {
+                $forwardList[$sourceId][] = $targetId;
+            }
         }
 
-        // Preserve cycle detection as an independent graph check.
+        // Every cycle must pass through a configured loop transition.
         /** @var array<string, int> $states */
         $states = [];
 
-        foreach (array_keys($adjacencyList) as $nodeId) {
+        foreach (array_keys($forwardList) as $nodeId) {
             if (($states[$nodeId] ?? 0) === 0) {
-                $this->visit($nodeId, $adjacencyList, $states);
+                $this->visit($nodeId, $forwardList, $states);
             }
         }
+
+        $this->validateLoops($version, $forwardList);
 
         $this->validateStructure(
             $adjacencyList,
@@ -138,6 +154,79 @@ final class GraphValidator
         }
 
         $this->validateReachability($startNodeId, $adjacencyList);
+    }
+
+    /**
+     * A loop transition needs a limit, a way to stop looping and an earlier target (ADR-071).
+     *
+     * @param  array<string, list<string>>  $forwardList
+     */
+    private function validateLoops(WorkflowVersion $version, array $forwardList): void
+    {
+        foreach ($version->transitions() as $transition) {
+            if (! $transition->isLoop()) {
+                continue;
+            }
+
+            $maxIterations = $transition->maxIterations();
+
+            if ($maxIterations === null || $maxIterations < 1 || $maxIterations > self::MAX_LOOP_ITERATIONS) {
+                throw new DomainException(sprintf(
+                    'A workflow loop transition must allow between 1 and %d iterations.',
+                    self::MAX_LOOP_ITERATIONS,
+                ));
+            }
+
+            // The loop is only taken when an outcome or condition chooses it.
+            $source = $version->node($transition->sourceNodeId());
+            $isSelectable = $source !== null && $source->type()->isHumanTask()
+                ? $transition->outcome() !== null
+                : $transition->condition() !== null;
+
+            if (! $isSelectable) {
+                throw new DomainException(
+                    'A workflow loop transition must be selected by a human task outcome or a condition.'
+                );
+            }
+
+            $canReachSource = $this->canReach(
+                $transition->targetNodeId()->toString(),
+                $transition->sourceNodeId()->toString(),
+                $forwardList,
+            );
+
+            if (! $canReachSource) {
+                throw new DomainException(
+                    'A workflow loop transition must point back to an earlier node.'
+                );
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, list<string>>  $adjacencyList
+     */
+    private function canReach(string $fromId, string $toId, array $adjacencyList): bool
+    {
+        $visited = [$fromId => true];
+        $queue = [$fromId];
+
+        while ($queue !== []) {
+            $nodeId = array_shift($queue);
+
+            if ($nodeId === $toId) {
+                return true;
+            }
+
+            foreach ($adjacencyList[$nodeId] ?? [] as $targetId) {
+                if (! isset($visited[$targetId])) {
+                    $visited[$targetId] = true;
+                    $queue[] = $targetId;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

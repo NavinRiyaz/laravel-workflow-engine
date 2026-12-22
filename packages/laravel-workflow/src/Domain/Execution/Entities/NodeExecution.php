@@ -27,21 +27,27 @@ final class NodeExecution
         private readonly PublicId $workflowNodeId,
         NodeExecutionStatus $status,
         array $output = [],
+        private readonly ?PublicId $enteredViaTransitionId = null,
     ) {
         $this->status = $status;
         $this->output = (new WorkflowConfiguration($output))->toArray();
     }
 
+    /**
+     * @param  PublicId|null  $enteredViaTransitionId  The transition that led here, if any.
+     */
     public static function create(
         PublicId $id,
         PublicId $workflowInstanceId,
         PublicId $workflowNodeId,
+        ?PublicId $enteredViaTransitionId = null,
     ): self {
         return new self(
             id: $id,
             workflowInstanceId: $workflowInstanceId,
             workflowNodeId: $workflowNodeId,
             status: NodeExecutionStatus::Pending,
+            enteredViaTransitionId: $enteredViaTransitionId,
         );
     }
 
@@ -54,6 +60,7 @@ final class NodeExecution
         PublicId $workflowNodeId,
         NodeExecutionStatus $status,
         array $output = [],
+        ?PublicId $enteredViaTransitionId = null,
     ): self {
         return new self(
             id: $id,
@@ -61,6 +68,7 @@ final class NodeExecution
             workflowNodeId: $workflowNodeId,
             status: $status,
             output: $output,
+            enteredViaTransitionId: $enteredViaTransitionId,
         );
     }
 
@@ -77,6 +85,15 @@ final class NodeExecution
     public function workflowNodeId(): PublicId
     {
         return $this->workflowNodeId;
+    }
+
+    /**
+     * The transition followed to reach this execution; null for the start
+     * node and for re-entry after resubmission.
+     */
+    public function enteredViaTransitionId(): ?PublicId
+    {
+        return $this->enteredViaTransitionId;
     }
 
     public function status(): NodeExecutionStatus

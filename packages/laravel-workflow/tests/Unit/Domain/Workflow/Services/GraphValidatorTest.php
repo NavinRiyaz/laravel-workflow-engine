@@ -781,3 +781,86 @@ it('rejects conditions on human task transitions', function (): void {
     expect(fn () => (new GraphValidator)->validate($version))
         ->toThrow(DomainException::class, 'Human task transitions route by outcome and cannot have conditions.');
 });
+
+/**
+ * Start -> clerk -> director -> end, with a configurable transition from
+ * the director back to the clerk.
+ *
+ * @param  array<string, mixed>  $loopConfiguration
+ */
+function createLoopVersion(array $loopConfiguration, bool $directorIsAction = false): WorkflowVersion
+{
+    $version = new WorkflowVersion(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000400'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000401'),
+    );
+
+    $start = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000410'), NodeType::start(), []);
+    $clerk = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000411'), NodeType::humanTask(), ['outcomes' => ['approved']]);
+    $director = $directorIsAction
+        ? new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000412'), NodeType::action(), ['action' => 'tests.check'])
+        : new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000412'), NodeType::humanTask(), ['outcomes' => ['approved', 'send_back']]);
+    $end = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000413'), NodeType::end(), []);
+
+    foreach ([$start, $clerk, $director, $end] as $node) {
+        $version->addNode($node);
+    }
+
+    $transitions = [
+        [$start, $clerk, TransitionType::Exclusive, []],
+        [$clerk, $director, TransitionType::Exclusive, ['outcome' => 'approved']],
+        [$director, $end, $directorIsAction ? TransitionType::Fallback : TransitionType::Exclusive, $directorIsAction ? [] : ['outcome' => 'approved']],
+        [$director, $clerk, TransitionType::Exclusive, $loopConfiguration],
+    ];
+
+    foreach ($transitions as $index => [$source, $target, $type, $configuration]) {
+        $version->addTransition(new WorkflowTransition(
+            PublicId::fromString(sprintf('019a0000-0000-7000-8000-%012d', 420 + $index)),
+            $source->id(),
+            $target->id(),
+            $type,
+            $configuration,
+        ));
+    }
+
+    return $version;
+}
+
+it('accepts a configured loop back to an earlier node', function (array $loopConfiguration, bool $directorIsAction): void {
+    expect((new GraphValidator)->validate(createLoopVersion($loopConfiguration, $directorIsAction)))
+        ->toBeInstanceOf(GraphValidationResult::class);
+})->with([
+    'human task outcome' => [['outcome' => 'send_back', 'max_iterations' => 3], false],
+    'condition' => [['condition' => ['field' => 'verified', 'operator' => 'equals', 'value' => false], 'max_iterations' => 1], true],
+]);
+
+it('rejects a cycle that is not configured as a loop', function (): void {
+    expect(fn () => (new GraphValidator)->validate(createLoopVersion(['outcome' => 'send_back'])))
+        ->toThrow(DomainException::class, 'Workflow graphs cannot contain arbitrary cycles.');
+});
+
+it('rejects invalid loop limits', function (mixed $maxIterations): void {
+    expect(fn () => (new GraphValidator)->validate(createLoopVersion(['outcome' => 'send_back', 'max_iterations' => $maxIterations])))
+        ->toThrow(DomainException::class, 'A workflow loop transition must allow between 1 and 100 iterations.');
+})->with([
+    'zero' => [0],
+    'above the maximum' => [101],
+    'not a whole number' => ['3'],
+]);
+
+it('rejects a loop that nothing selects', function (): void {
+    $loopVersion = createLoopVersion(['max_iterations' => 2], directorIsAction: true);
+
+    expect(fn () => (new GraphValidator)->validate($loopVersion))
+        ->toThrow(DomainException::class, 'A workflow loop transition must be selected by a human task outcome or a condition.');
+});
+
+it('rejects a loop that does not point back to an earlier node', function (): void {
+    $version = createRoutingVersion([
+        [TransitionType::Exclusive, routingCondition('industrial') + ['max_iterations' => 2]],
+        [TransitionType::Fallback, []],
+    ]);
+
+    expect(fn () => (new GraphValidator)->validate($version))
+        ->toThrow(DomainException::class, 'A workflow loop transition must point back to an earlier node.');
+});
