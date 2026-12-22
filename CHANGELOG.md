@@ -7,6 +7,13 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Security
+
+- Update development dependencies to releases that fix published security
+  advisories. This affects only the package's own development environment.
+
+## [0.2.0] - 2026-12-22
+
 ### Added
 
 - README with installation, configuration and a complete example.
@@ -45,5 +52,6 @@ First alpha release of the core engine.
 - Continuous integration on SQLite (Laravel 12 and 13), PostgreSQL 18 and
   MySQL 8.4.
 
-[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/releases/tag/v0.1.0
