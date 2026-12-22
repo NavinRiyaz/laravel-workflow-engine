@@ -864,6 +864,33 @@ expression combination.
 This decision does not define the expression language or authorize arbitrary
 expressions. The expression-language choice remains open.
 
+### ADR-068 — Human-task outcomes route by transition
+
+**Status:** Accepted
+
+A human task is completed with one named outcome, such as `approved` or
+`rejected`. The outcome selects the next transition.
+
+The following rules apply:
+
+1. A `core.human_task` node lists its allowed outcomes in its configuration,
+   e.g. `"outcomes": ["approved", "rejected"]`. Outcomes are lowercase
+   identifiers.
+2. Each outgoing transition of a human task names exactly one outcome in its
+   configuration, e.g. `"outcome": "approved"`.
+3. Publication requires every outcome to have exactly one outgoing transition
+   and every outgoing transition to name a listed outcome (ADR-067).
+4. The engine gives outcomes no built-in meaning. The graph decides whether an
+   outcome leads to a terminal end node, another human task or an action
+   (ADR-023, ADR-062).
+5. Completing a human task records the outcome and the completing actor in
+   the node execution output and advances the token in one transaction.
+   A concurrent completion is rejected, not retried.
+
+This decision does not cover reviewer assignment, authorization, multiple
+reviewers or approval strategies (ADR-021, ADR-022), or return for
+clarification (ADR-063). Those are designed separately.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

@@ -16,14 +16,14 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 it('rejects a workflow graph containing an arbitrary cycle', function () {
     $nodeA = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000001'),
-        NodeType::humanTask(),
-        [],
+        NodeType::action(),
+        ['action' => 'tests.review'],
     );
 
     $nodeB = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000002'),
-        NodeType::humanTask(),
-        [],
+        NodeType::action(),
+        ['action' => 'tests.review'],
     );
 
     $transitionAB = new WorkflowTransition(
@@ -63,8 +63,8 @@ it('accepts a valid acyclic workflow graph', function () {
 
     $nodeB = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000002'),
-        NodeType::humanTask(),
-        [],
+        NodeType::action(),
+        ['action' => 'tests.review'],
     );
 
     $nodeC = new WorkflowNode(
@@ -104,26 +104,26 @@ it('accepts a valid acyclic workflow graph', function () {
 it('detects cycles in disconnected graph components', function () {
     $nodeA = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000001'),
-        NodeType::humanTask(),
-        [],
+        NodeType::action(),
+        ['action' => 'tests.review'],
     );
 
     $nodeB = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000002'),
-        NodeType::humanTask(),
-        [],
+        NodeType::action(),
+        ['action' => 'tests.review'],
     );
 
     $nodeC = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000003'),
-        NodeType::humanTask(),
-        [],
+        NodeType::action(),
+        ['action' => 'tests.review'],
     );
 
     $nodeD = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000004'),
-        NodeType::humanTask(),
-        [],
+        NodeType::action(),
+        ['action' => 'tests.review'],
     );
 
     $transitions = [
@@ -177,9 +177,9 @@ it('accepts parallel branches that converge without cycles', function () {
             match ($index) {
                 0 => NodeType::start(),
                 4 => NodeType::end(),
-                default => NodeType::humanTask(),
+                default => NodeType::action(),
             },
-            [],
+            ['action' => 'tests.review'],
         ),
         array_keys($ids),
         $ids,
@@ -223,8 +223,8 @@ it('accepts parallel branches that converge without cycles', function () {
 it('rejects a node connected to itself', function () {
     $node = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000001'),
-        NodeType::humanTask(),
-        [],
+        NodeType::action(),
+        ['action' => 'tests.review'],
     );
 
     $transition = new WorkflowTransition(
@@ -261,8 +261,8 @@ it('rejects multiple independent acyclic graph components', function () {
         ),
         new WorkflowNode(
             PublicId::fromString('019a0000-0000-7000-8000-000000000003'),
-            NodeType::humanTask(),
-            [],
+            NodeType::action(),
+            ['action' => 'tests.review'],
         ),
         new WorkflowNode(
             PublicId::fromString('019a0000-0000-7000-8000-000000000004'),
@@ -363,9 +363,9 @@ it('respects transition direction when detecting cycles', function () {
             match ($index) {
                 1 => NodeType::start(),
                 3 => NodeType::end(),
-                default => NodeType::humanTask(),
+                default => NodeType::action(),
             },
-            [],
+            ['action' => 'tests.review'],
         );
     }
 
@@ -407,8 +407,8 @@ it('rejects a cycle spanning multiple nodes', function () {
                 '019a0000-0000-7000-8000-%012d',
                 $index,
             )),
-            NodeType::humanTask(),
-            [],
+            NodeType::action(),
+            ['action' => 'tests.review'],
         );
     }
 
@@ -455,8 +455,8 @@ it('detects a cycle in one branch of a branching graph', function () {
                 '019a0000-0000-7000-8000-%012d',
                 $index,
             )),
-            NodeType::humanTask(),
-            [],
+            NodeType::action(),
+            ['action' => 'tests.review'],
         );
     }
 
@@ -507,9 +507,9 @@ it('accepts a diamond-shaped acyclic workflow graph', function () {
             match ($index) {
                 1 => NodeType::start(),
                 4 => NodeType::end(),
-                default => NodeType::humanTask(),
+                default => NodeType::action(),
             },
-            [],
+            ['action' => 'tests.review'],
         );
     }
 
@@ -585,3 +585,89 @@ it('returns validation evidence for a valid workflow graph', function () {
         ->and($result->graphFingerprint())
         ->toBe((new GraphFingerprint)->generate($version));
 });
+
+/**
+ * Start -> human task -> one end node per transition outcome.
+ *
+ * @param  array<array-key, mixed>  $taskConfiguration
+ * @param  list<string|null>  $transitionOutcomes
+ */
+function createHumanTaskOutcomeVersion(array $taskConfiguration, array $transitionOutcomes): WorkflowVersion
+{
+    $version = new WorkflowVersion(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000100'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000101'),
+    );
+
+    $start = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000110'), NodeType::start(), []);
+    $task = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000111'), NodeType::humanTask(), $taskConfiguration);
+
+    $version->addNode($start);
+    $version->addNode($task);
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000120'),
+        $start->id(),
+        $task->id(),
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    foreach ($transitionOutcomes as $index => $outcome) {
+        $end = new WorkflowNode(
+            PublicId::fromString(sprintf('019a0000-0000-7000-8000-%012d', 130 + $index)),
+            NodeType::end(),
+            [],
+        );
+
+        $version->addNode($end);
+
+        $version->addTransition(new WorkflowTransition(
+            PublicId::fromString(sprintf('019a0000-0000-7000-8000-%012d', 140 + $index)),
+            $task->id(),
+            $end->id(),
+            TransitionType::Exclusive,
+            $outcome === null ? [] : ['outcome' => $outcome],
+        ));
+    }
+
+    return $version;
+}
+
+it('accepts a human task whose outcomes each have one transition', function (): void {
+    $version = createHumanTaskOutcomeVersion(
+        ['outcomes' => ['approved', 'rejected']],
+        ['rejected', 'approved'],
+    );
+
+    expect((new GraphValidator)->validate($version))
+        ->toBeInstanceOf(GraphValidationResult::class);
+});
+
+it('rejects a human task with invalid outcomes', function (array $configuration, string $message): void {
+    $version = createHumanTaskOutcomeVersion($configuration, ['approved']);
+
+    expect(fn () => (new GraphValidator)->validate($version))
+        ->toThrow(DomainException::class, $message);
+})->with([
+    'missing' => [[], 'A workflow human task must define a list of unique outcomes.'],
+    'empty' => [['outcomes' => []], 'A workflow human task must define a list of unique outcomes.'],
+    'duplicate' => [['outcomes' => ['approved', 'approved']], 'A workflow human task must define a list of unique outcomes.'],
+    'not a string' => [['outcomes' => ['approved', 1]], 'A workflow human task must define a list of unique outcomes.'],
+    'not an identifier' => [['outcomes' => ['Approved']], 'A workflow human task outcome must be a lowercase identifier.'],
+]);
+
+it('rejects human task transitions that do not match its outcomes', function (array $transitionOutcomes): void {
+    $version = createHumanTaskOutcomeVersion(
+        ['outcomes' => ['approved', 'rejected']],
+        $transitionOutcomes,
+    );
+
+    expect(fn () => (new GraphValidator)->validate($version))
+        ->toThrow(DomainException::class, 'Each human task outcome must have exactly one outgoing transition.');
+})->with([
+    'outcome without a transition' => [['approved']],
+    'transition without an outcome' => [['approved', null]],
+    'unknown outcome' => [['approved', 'escalated']],
+    'two transitions for one outcome' => [['approved', 'approved', 'rejected']],
+]);

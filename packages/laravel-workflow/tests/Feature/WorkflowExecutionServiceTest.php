@@ -12,6 +12,8 @@ use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionInput;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionResult;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionTokenOwnershipException;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Application\Services\WorkflowExecutionService;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
@@ -1715,14 +1717,26 @@ it('rolls back all cancellation changes when token persistence fails', function 
         ->count())->toBe(1);
 });
 
-function publishHumanTaskWorkflow(): PublicId
+/**
+ * Publish a workflow whose human tasks run in sequence. Each task can be
+ * approved (go to the next task, or to the approved end after the last one)
+ * or rejected (go to the rejected end).
+ *
+ * @param  list<string>  $taskLabels
+ * @return array{versionId: PublicId, approvedEndId: PublicId, rejectedEndId: PublicId, taskIds: list<PublicId>}
+ */
+function publishHumanTaskWorkflow(array $taskLabels = ['Junior clerk review']): array
 {
     $definitionId = PublicId::fromString((string) Str::uuid7());
     $versionId = PublicId::fromString((string) Str::uuid7());
-
     $startId = PublicId::fromString((string) Str::uuid7());
-    $taskId = PublicId::fromString((string) Str::uuid7());
-    $endId = PublicId::fromString((string) Str::uuid7());
+    $approvedEndId = PublicId::fromString((string) Str::uuid7());
+    $rejectedEndId = PublicId::fromString((string) Str::uuid7());
+
+    $taskIds = array_map(
+        fn (): PublicId => PublicId::fromString((string) Str::uuid7()),
+        $taskLabels,
+    );
 
     WorkflowDefinitionModel::query()->create([
         'public_id' => $definitionId->toString(),
@@ -1732,24 +1746,32 @@ function publishHumanTaskWorkflow(): PublicId
     $version = new WorkflowVersion($versionId, $definitionId);
 
     $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
-    $version->addNode(new WorkflowNode($taskId, NodeType::humanTask(), ['label' => 'Junior clerk review']));
-    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+    $version->addNode(new WorkflowNode($approvedEndId, NodeType::end(), []));
+    $version->addNode(new WorkflowNode($rejectedEndId, NodeType::end(), []));
 
-    $version->addTransition(new WorkflowTransition(
-        PublicId::fromString((string) Str::uuid7()),
-        $startId,
-        $taskId,
-        TransitionType::Exclusive,
-        [],
-    ));
+    foreach ($taskLabels as $index => $label) {
+        $version->addNode(new WorkflowNode($taskIds[$index], NodeType::humanTask(), [
+            'label' => $label,
+            'outcomes' => ['approved', 'rejected'],
+        ]));
+    }
 
-    $version->addTransition(new WorkflowTransition(
-        PublicId::fromString((string) Str::uuid7()),
-        $taskId,
-        $endId,
-        TransitionType::Exclusive,
-        [],
-    ));
+    $addTransition = function (PublicId $source, PublicId $target, array $configuration) use ($version): void {
+        $version->addTransition(new WorkflowTransition(
+            PublicId::fromString((string) Str::uuid7()),
+            $source,
+            $target,
+            TransitionType::Exclusive,
+            $configuration,
+        ));
+    };
+
+    $addTransition($startId, $taskIds[0], []);
+
+    foreach ($taskIds as $index => $taskId) {
+        $addTransition($taskId, $taskIds[$index + 1] ?? $approvedEndId, ['outcome' => 'approved']);
+        $addTransition($taskId, $rejectedEndId, ['outcome' => 'rejected']);
+    }
 
     $repository = app(WorkflowVersionRepository::class);
 
@@ -1757,70 +1779,154 @@ function publishHumanTaskWorkflow(): PublicId
     $version->publish((new GraphValidator)->validate($version));
     $repository->save($version);
 
-    return $versionId;
+    return [
+        'versionId' => $versionId,
+        'approvedEndId' => $approvedEndId,
+        'rejectedEndId' => $rejectedEndId,
+        'taskIds' => $taskIds,
+    ];
 }
 
-it('waits at a human task without claiming the token', function (): void {
+function startHumanTaskWorkflow(PublicId $versionId): PublicId
+{
     $service = app(WorkflowExecutionService::class);
 
-    $initialState = $service->start(
-        workflowVersionId: publishHumanTaskWorkflow(),
+    $state = $service->start(
+        workflowVersionId: $versionId,
         subjectType: 'application',
         subjectId: '7001',
     );
 
-    $waitingState = $service->run($initialState->instance()->id());
+    $service->run($state->instance()->id());
 
-    expect($waitingState->instance()->status())
+    return $state->instance()->id();
+}
+
+it('waits at a human task without claiming the token', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+
+    $state = app(ExecutionRepository::class)->findById(
+        startHumanTaskWorkflow($workflow['versionId']),
+    );
+
+    expect($state->instance()->status())
         ->toBe(WorkflowInstanceStatus::Waiting)
-        ->and($waitingState->executionTokens()[0]->status())
+        ->and($state->executionTokens()[0]->status())
         ->toBe(ExecutionTokenStatus::Waiting)
-        ->and($waitingState->executionTokens()[0]->lease())
+        ->and($state->executionTokens()[0]->lease())
         ->toBeNull()
-        ->and($waitingState->nodeExecutions())
+        ->and($state->nodeExecutions())
         ->toHaveCount(2)
-        ->and($waitingState->nodeExecutions()[0]->status())
-        ->toBe(NodeExecutionStatus::Completed)
-        ->and($waitingState->nodeExecutions()[1]->status())
+        ->and($state->nodeExecutions()[1]->status())
         ->toBe(NodeExecutionStatus::Waiting);
 });
 
-it('completes a human task and finishes the workflow when resumed', function (): void {
+it('follows the approved transition and records the decision', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+
+    $state = app(WorkflowExecutionService::class)->completeHumanTask(
+        workflowInstanceId: $instanceId,
+        outcome: 'approved',
+        completedBy: 'user:42',
+    );
+
+    expect($state->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Completed)
+        ->and($state->nodeExecutions())
+        ->toHaveCount(3)
+        ->and($state->nodeExecutions()[1]->status())
+        ->toBe(NodeExecutionStatus::Completed)
+        ->and($state->nodeExecutions()[1]->output())
+        ->toBe(['outcome' => 'approved', 'completed_by' => 'user:42'])
+        ->and($state->nodeExecutions()[2]->workflowNodeId()->equals($workflow['approvedEndId']))
+        ->toBeTrue();
+});
+
+it('follows the rejected transition to its own end node', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+
+    $state = app(WorkflowExecutionService::class)->completeHumanTask(
+        workflowInstanceId: $instanceId,
+        outcome: 'rejected',
+        completedBy: 'user:42',
+    );
+
+    expect($state->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Completed)
+        ->and($state->nodeExecutions()[2]->workflowNodeId()->equals($workflow['rejectedEndId']))
+        ->toBeTrue();
+});
+
+it('waits at the next human task after an approval', function (): void {
+    $workflow = publishHumanTaskWorkflow(['Junior clerk review', 'Director approval']);
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
     $service = app(WorkflowExecutionService::class);
 
-    $initialState = $service->start(
-        workflowVersionId: publishHumanTaskWorkflow(),
+    $state = $service->completeHumanTask($instanceId, 'approved', 'clerk:1');
+
+    expect($state->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Waiting)
+        ->and($state->executionTokens()[0]->currentWorkflowNodeId()->equals($workflow['taskIds'][1]))
+        ->toBeTrue();
+
+    $state = $service->completeHumanTask($instanceId, 'approved', 'director:1');
+
+    expect($state->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Completed)
+        ->and($state->nodeExecutions())
+        ->toHaveCount(4);
+});
+
+it('rejects an outcome the human task does not allow without changing the workflow', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+
+    expect(fn () => app(WorkflowExecutionService::class)->completeHumanTask($instanceId, 'escalated', 'user:42'))
+        ->toThrow(InvalidHumanTaskOutcome::class);
+
+    $state = app(ExecutionRepository::class)->findById($instanceId);
+
+    expect($state->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Waiting)
+        ->and($state->nodeExecutions()[1]->status())
+        ->toBe(NodeExecutionStatus::Waiting);
+});
+
+it('rejects completion when the workflow is not waiting at a human task', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+
+    $state = app(WorkflowExecutionService::class)->start(
+        workflowVersionId: $workflow['versionId'],
         subjectType: 'application',
         subjectId: '7002',
     );
 
-    $service->run($initialState->instance()->id());
+    expect(fn () => app(WorkflowExecutionService::class)->completeHumanTask($state->instance()->id(), 'approved', 'user:42'))
+        ->toThrow(HumanTaskNotWaiting::class);
+});
 
-    $completedState = $service->resume($initialState->instance()->id());
+it('rejects a human task completion without an actor', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
 
-    expect($completedState->instance()->status())
-        ->toBe(WorkflowInstanceStatus::Completed)
-        ->and($completedState->executionTokens()[0]->status())
-        ->toBe(ExecutionTokenStatus::Completed)
-        ->and($completedState->nodeExecutions())
-        ->toHaveCount(3)
-        ->and($completedState->nodeExecutions()[1]->status())
-        ->toBe(NodeExecutionStatus::Completed)
-        ->and($completedState->nodeExecutions()[2]->status())
-        ->toBe(NodeExecutionStatus::Completed);
+    expect(fn () => app(WorkflowExecutionService::class)->completeHumanTask($instanceId, 'approved', '  '))
+        ->toThrow(InvalidArgumentException::class);
+});
+
+it('does not resume a waiting human task without a decision', function (): void {
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
+
+    expect(fn () => app(WorkflowExecutionService::class)->resume($instanceId))
+        ->toThrow(LogicException::class, 'A waiting human task must be completed with completeHumanTask().');
 });
 
 it('does not recover a workflow waiting at a human task', function (): void {
-    $service = app(WorkflowExecutionService::class);
+    $workflow = publishHumanTaskWorkflow();
+    $instanceId = startHumanTaskWorkflow($workflow['versionId']);
 
-    $initialState = $service->start(
-        workflowVersionId: publishHumanTaskWorkflow(),
-        subjectType: 'application',
-        subjectId: '7003',
-    );
-
-    $service->run($initialState->instance()->id());
-
-    expect(fn () => $service->recover($initialState->instance()->id()))
+    expect(fn () => app(WorkflowExecutionService::class)->recover($instanceId))
         ->toThrow(LogicException::class, 'Only a running workflow execution can be recovered.');
 });

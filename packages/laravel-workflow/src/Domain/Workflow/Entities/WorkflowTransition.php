@@ -52,4 +52,14 @@ final readonly class WorkflowTransition
     {
         return $this->configuration->toArray();
     }
+
+    /**
+     * The human-task outcome that selects this transition (ADR-068).
+     */
+    public function outcome(): ?string
+    {
+        $outcome = $this->configuration()['outcome'] ?? null;
+
+        return is_string($outcome) && $outcome !== '' ? $outcome : null;
+    }
 }

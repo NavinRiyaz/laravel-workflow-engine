@@ -74,6 +74,8 @@ final class GraphValidator
             $endNodes,
         );
 
+        $this->validateHumanTaskOutcomes($version);
+
         return new GraphValidationResult(
             $version->id(),
             $this->fingerprinter->generate($version),
@@ -132,6 +134,51 @@ final class GraphValidator
         }
 
         $this->validateReachability($startNodeId, $adjacencyList);
+    }
+
+    /**
+     * Each human-task outcome must select exactly one outgoing transition (ADR-068).
+     */
+    private function validateHumanTaskOutcomes(WorkflowVersion $version): void
+    {
+        foreach ($version->nodes() as $node) {
+            if (! $node->type()->isHumanTask()) {
+                continue;
+            }
+
+            $outcomes = $node->outcomes();
+
+            if ($outcomes === [] || count(array_unique($outcomes)) !== count($outcomes)) {
+                throw new DomainException(
+                    'A workflow human task must define a list of unique outcomes.'
+                );
+            }
+
+            foreach ($outcomes as $outcome) {
+                if (preg_match('/^[a-z][a-z0-9_]*$/D', $outcome) !== 1) {
+                    throw new DomainException(
+                        'A workflow human task outcome must be a lowercase identifier.'
+                    );
+                }
+            }
+
+            $transitionOutcomes = [];
+
+            foreach ($version->transitions() as $transition) {
+                if ($transition->sourceNodeId()->equals($node->id())) {
+                    $transitionOutcomes[] = $transition->outcome();
+                }
+            }
+
+            sort($outcomes);
+            sort($transitionOutcomes);
+
+            if ($transitionOutcomes !== $outcomes) {
+                throw new DomainException(
+                    'Each human task outcome must have exactly one outgoing transition.'
+                );
+            }
+        }
     }
 
     /**

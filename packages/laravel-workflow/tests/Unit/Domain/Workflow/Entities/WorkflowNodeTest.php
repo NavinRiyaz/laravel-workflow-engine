@@ -121,3 +121,18 @@ it('returns no action identifier when none is configured', function (array $conf
     'empty string' => [['action' => '']],
     'not a string' => [['action' => ['documents.generate']]],
 ]);
+
+it('returns the configured human-task outcomes', function (array $configuration, array $expected): void {
+    $node = new WorkflowNode(
+        createWorkflowNodeId(),
+        NodeType::humanTask(),
+        $configuration,
+    );
+
+    expect($node->outcomes())->toBe($expected);
+})->with([
+    'configured' => [['outcomes' => ['approved', 'rejected']], ['approved', 'rejected']],
+    'missing' => [[], []],
+    'not a list' => [['outcomes' => ['a' => 'approved']], []],
+    'contains a non-string' => [['outcomes' => ['approved', 1]], []],
+]);

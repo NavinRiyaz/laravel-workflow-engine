@@ -514,7 +514,13 @@ Record:
 
 Membership changes do not silently change existing assignments.
 
-### 11.3 Approval strategies
+### 11.3 Human-task outcomes
+
+A human task is completed with one named outcome configured on the node,
+such as `approved` or `rejected`. Each outcome selects exactly one outgoing
+transition (ADR-068).
+
+### 11.4 Approval strategies
 
 Support:
 
@@ -526,7 +532,7 @@ Approval and rejection semantics are independently configurable.
 
 The engine calculates outcomes from authoritative assignment records within a transaction.
 
-### 11.4 Delegation
+### 11.5 Delegation
 
 Support configurable reviewer delegation.
 
@@ -534,7 +540,7 @@ Record the original assignee, delegate, actor, reason, effective period and deci
 
 Delegation must not create an additional approval vote.
 
-### 11.5 Separation of duties
+### 11.6 Separation of duties
 
 Support configurable conflict-of-interest restrictions.
 

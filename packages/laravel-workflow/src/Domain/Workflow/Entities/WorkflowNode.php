@@ -52,6 +52,33 @@ final readonly class WorkflowNode
     }
 
     /**
+     * The outcomes a human task can be completed with (ADR-068).
+     *
+     * @return list<string>
+     */
+    public function outcomes(): array
+    {
+        $outcomes = $this->configuration()['outcomes'] ?? [];
+
+        if (! is_array($outcomes) || ! array_is_list($outcomes)) {
+            return [];
+        }
+
+        $validOutcomes = [];
+
+        foreach ($outcomes as $outcome) {
+            // A malformed list is treated as no outcomes, so publication rejects it.
+            if (! is_string($outcome)) {
+                return [];
+            }
+
+            $validOutcomes[] = $outcome;
+        }
+
+        return $validOutcomes;
+    }
+
+    /**
      * @param  array<array-key, mixed>  $configuration
      */
     public function withConfiguration(array $configuration): self

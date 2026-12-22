@@ -117,3 +117,20 @@ it('rejects numeric top-level configuration keys', function (): void {
         ['invalid-key'],
     );
 })->throws(InvalidArgumentException::class);
+
+it('returns the configured human-task outcome', function (array $configuration, ?string $expected): void {
+    $transition = new WorkflowTransition(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000201'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000202'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000203'),
+        TransitionType::Exclusive,
+        $configuration,
+    );
+
+    expect($transition->outcome())->toBe($expected);
+})->with([
+    'configured' => [['outcome' => 'approved'], 'approved'],
+    'missing' => [[], null],
+    'empty string' => [['outcome' => ''], null],
+    'not a string' => [['outcome' => 1], null],
+]);

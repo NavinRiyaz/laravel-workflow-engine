@@ -21,7 +21,7 @@ function createStructuralTestNode(
             $id,
         )),
         $type,
-        [],
+        $type->isAction() ? ['action' => 'tests.review'] : [],
     );
 }
 
@@ -61,7 +61,7 @@ function createStructuralTestVersion(
 
 it('accepts a structurally valid workflow graph', function (): void {
     $start = createStructuralTestNode(1, NodeType::start());
-    $review = createStructuralTestNode(2, NodeType::humanTask());
+    $review = createStructuralTestNode(2, NodeType::action());
     $end = createStructuralTestNode(3, NodeType::end());
 
     $version = createStructuralTestVersion(
@@ -84,7 +84,7 @@ it('rejects an empty workflow graph', function (): void {
 });
 
 it('rejects a workflow without a start node', function (): void {
-    $review = createStructuralTestNode(1, NodeType::humanTask());
+    $review = createStructuralTestNode(1, NodeType::action());
     $end = createStructuralTestNode(2, NodeType::end());
 
     $version = createStructuralTestVersion(
@@ -115,7 +115,7 @@ it('rejects a workflow with multiple start nodes', function (): void {
 
 it('rejects a workflow without an end node', function (): void {
     $start = createStructuralTestNode(1, NodeType::start());
-    $review = createStructuralTestNode(2, NodeType::humanTask());
+    $review = createStructuralTestNode(2, NodeType::action());
 
     $version = createStructuralTestVersion(
         [$start, $review],
@@ -128,9 +128,9 @@ it('rejects a workflow without an end node', function (): void {
 
 it('rejects a start node with incoming transitions', function (): void {
     $start = createStructuralTestNode(1, NodeType::start());
-    $review = createStructuralTestNode(2, NodeType::humanTask());
+    $review = createStructuralTestNode(2, NodeType::action());
     $end = createStructuralTestNode(3, NodeType::end());
-    $external = createStructuralTestNode(4, NodeType::humanTask());
+    $external = createStructuralTestNode(4, NodeType::action());
 
     $version = createStructuralTestVersion(
         [$start, $review, $end, $external],
@@ -147,9 +147,9 @@ it('rejects a start node with incoming transitions', function (): void {
 
 it('rejects an end node with outgoing transitions', function (): void {
     $start = createStructuralTestNode(1, NodeType::start());
-    $review = createStructuralTestNode(2, NodeType::humanTask());
+    $review = createStructuralTestNode(2, NodeType::action());
     $end = createStructuralTestNode(3, NodeType::end());
-    $external = createStructuralTestNode(4, NodeType::humanTask());
+    $external = createStructuralTestNode(4, NodeType::action());
 
     $version = createStructuralTestVersion(
         [$start, $review, $end, $external],
@@ -166,9 +166,9 @@ it('rejects an end node with outgoing transitions', function (): void {
 
 it('rejects unreachable nodes', function (): void {
     $start = createStructuralTestNode(1, NodeType::start());
-    $review = createStructuralTestNode(2, NodeType::humanTask());
+    $review = createStructuralTestNode(2, NodeType::action());
     $end = createStructuralTestNode(3, NodeType::end());
-    $unreachable = createStructuralTestNode(4, NodeType::humanTask());
+    $unreachable = createStructuralTestNode(4, NodeType::action());
 
     $version = createStructuralTestVersion(
         [$start, $review, $end, $unreachable],
@@ -184,8 +184,8 @@ it('rejects unreachable nodes', function (): void {
 
 it('rejects non-terminal nodes without outgoing transitions', function (): void {
     $start = createStructuralTestNode(1, NodeType::start());
-    $review = createStructuralTestNode(2, NodeType::humanTask());
-    $anotherReview = createStructuralTestNode(3, NodeType::humanTask());
+    $review = createStructuralTestNode(2, NodeType::action());
+    $anotherReview = createStructuralTestNode(3, NodeType::action());
     $end = createStructuralTestNode(4, NodeType::end());
 
     $version = createStructuralTestVersion(

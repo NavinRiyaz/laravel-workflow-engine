@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Application\Services;
 
+use InvalidArgumentException;
 use LogicException;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
@@ -14,6 +15,8 @@ use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionResult;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionState;
 use NavinPrakash\LaravelWorkflow\Application\Enums\ExecutionResultStatus;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyException;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
@@ -379,15 +382,7 @@ final readonly class WorkflowExecutionService
             }
 
             if ($node->type()->isHumanTask()) {
-                $state = $this->executeHumanTask(
-                    $state,
-                    $version,
-                    $token,
-                    $node,
-                    $nodeExecution,
-                );
-
-                continue;
+                return $this->waitForHumanTask($state, $token, $nodeExecution);
             }
 
             if ($recoveredClaimId !== null) {
@@ -513,14 +508,19 @@ final readonly class WorkflowExecutionService
             );
         }
 
-        $nodeExecution = $this->findCurrentNodeExecution(
-            $state,
-            $this->findWorkflowVersion($state)->node(
-                $token->currentWorkflowNodeId(),
-            ) ?? throw new LogicException(
-                'The execution token references an unknown workflow node.',
-            ),
+        $node = $this->findWorkflowVersion($state)->node(
+            $token->currentWorkflowNodeId(),
+        ) ?? throw new LogicException(
+            'The execution token references an unknown workflow node.',
         );
+
+        if ($node->type()->isHumanTask()) {
+            throw new LogicException(
+                'A waiting human task must be completed with completeHumanTask().',
+            );
+        }
+
+        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
 
         $nodeExecution->resume();
         $token->resume();
@@ -532,32 +532,81 @@ final readonly class WorkflowExecutionService
     }
 
     /**
-     * A human task runs no handler code, so it needs no worker claim.
+     * Complete the waiting human task with one of its outcomes and continue (ADR-068).
      *
-     * The first visit waits for the human. Resuming the workflow means
-     * the task is done, so the second visit completes it and moves on.
+     * The decision and the token move are saved together. A concurrent
+     * completion fails with ExecutionConcurrencyException and is not retried.
      */
-    private function executeHumanTask(
+    public function completeHumanTask(
+        PublicId $workflowInstanceId,
+        string $outcome,
+        string $completedBy,
+    ): ExecutionState {
+        if (trim($completedBy) === '') {
+            throw new InvalidArgumentException(
+                'A human task completion actor is required.',
+            );
+        }
+
+        $state = $this->findExecution($workflowInstanceId);
+        $version = $this->findWorkflowVersion($state);
+        $token = $this->singleToken($state);
+        $node = $version->node($token->currentWorkflowNodeId());
+
+        if (
+            $state->instance()->status() !== WorkflowInstanceStatus::Waiting
+            || $token->status() !== ExecutionTokenStatus::Waiting
+            || $node === null
+            || ! $node->type()->isHumanTask()
+        ) {
+            throw HumanTaskNotWaiting::forInstance(
+                $workflowInstanceId->toString(),
+            );
+        }
+
+        if (! in_array($outcome, $node->outcomes(), true)) {
+            throw InvalidHumanTaskOutcome::forOutcome($outcome);
+        }
+
+        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+
+        $nodeExecution->resume();
+        $nodeExecution->complete([
+            'outcome' => $outcome,
+            'completed_by' => $completedBy,
+        ]);
+
+        $token->resume();
+        $token->start();
+        $state->instance()->resume();
+
+        $state = $this->advance(
+            state: $state,
+            version: $version,
+            token: $token,
+            currentNode: $node,
+            outcome: $outcome,
+        );
+
+        return $this->execute($state, $version);
+    }
+
+    /**
+     * A human task runs no handler code, so it waits without a worker claim
+     * until completeHumanTask() is called.
+     */
+    private function waitForHumanTask(
         ExecutionState $state,
-        WorkflowVersion $version,
         ExecutionToken $token,
-        WorkflowNode $node,
         NodeExecution $nodeExecution,
     ): ExecutionState {
         $token->start();
+        $nodeExecution->start();
+        $nodeExecution->wait();
+        $token->wait();
+        $state->instance()->wait();
 
-        if ($nodeExecution->status() === NodeExecutionStatus::Pending) {
-            $nodeExecution->start();
-            $nodeExecution->wait();
-            $token->wait();
-            $state->instance()->wait();
-
-            return $this->save($state);
-        }
-
-        $nodeExecution->complete();
-
-        return $this->advance($state, $version, $token, $node);
+        return $this->save($state);
     }
 
     private function rejectUnsupportedTransition(
@@ -588,11 +637,16 @@ final readonly class WorkflowExecutionService
         ExecutionToken $token,
         WorkflowNode $currentNode,
         ?PublicId $claimId = null,
+        ?string $outcome = null,
     ): ExecutionState {
+        // A human task follows the transition named by its outcome (ADR-068).
         $outgoing = array_values(array_filter(
             $version->transitions(),
             fn ($transition): bool => $transition->sourceNodeId()->equals(
                 $currentNode->id(),
+            ) && (
+                ! $currentNode->type()->isHumanTask()
+                || $transition->outcome() === $outcome
             ),
         ));
 
