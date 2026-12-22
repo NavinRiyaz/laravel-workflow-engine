@@ -7,6 +7,8 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 ### Added
 
 - Runtime REST API (ADR-078): start a workflow for a record, list your own
@@ -97,7 +99,8 @@ First alpha release of the core engine.
 - Continuous integration on SQLite (Laravel 12 and 13), PostgreSQL 18 and
   MySQL 8.4.
 
-[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/releases/tag/v0.1.0
