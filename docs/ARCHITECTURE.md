@@ -520,6 +520,7 @@ Record:
 Membership changes do not silently change existing assignments.
 
 The first version of assignment is defined in ADR-074.
+Hosts list an actor's waiting tasks through the task inbox (ADR-075).
 
 ### 11.3 Human-task outcomes
 

@@ -37,7 +37,8 @@ return new class extends Migration
 
             $table->unique(['node_execution_id', 'assignee'], 'w_task_assign_execution_assignee_uq');
             $table->index(['workflow_instance_id', 'id'], 'w_task_assign_instance_idx');
-            $table->index(['assignee', 'status'], 'w_task_assign_assignee_status_idx');
+            // Matches the task inbox query: filter by assignee and status, order by id.
+            $table->index(['assignee', 'status', 'id'], 'w_task_assign_inbox_idx');
         });
     }
 

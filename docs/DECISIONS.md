@@ -1086,6 +1086,29 @@ The following rules apply:
    unavailable. Availability detection and the ADR-064 fallback remain
    future work.
 
+### ADR-075 — Task inbox v1
+
+**Status:** Accepted
+
+Hosts list the human tasks waiting for an actor through the `TaskInbox`
+contract.
+
+The following rules apply:
+
+1. The inbox lists active task assignments of one assignee, oldest first.
+   Decided, returned and cancelled tasks have no active assignment and do
+   not appear.
+2. Each entry carries the assignment, workflow instance, node execution and
+   node IDs, the subject type and ID, the allowed outcomes and the
+   assignment time.
+3. Paging uses a cursor: the assignment ID of the last entry (keyset
+   pagination), with at most 200 entries per page. An unknown cursor is
+   rejected.
+4. The query is a single join backed by an index on
+   `(assignee, status, id)`.
+5. The host decides whose inbox a user may read; public IDs are not
+   authorization credentials.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

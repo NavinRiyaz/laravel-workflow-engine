@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+namespace NavinPrakash\LaravelWorkflow\Application\DTOs;
+
+use DateTimeImmutable;
+use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
+
+/**
+ * A human task waiting for one assignee (ADR-075).
+ */
+final readonly class OpenTask
+{
+    /**
+     * @param  list<string>  $outcomes
+     */
+    public function __construct(
+        private PublicId $assignmentId,
+        private PublicId $workflowInstanceId,
+        private PublicId $nodeExecutionId,
+        private PublicId $workflowNodeId,
+        private string $subjectType,
+        private string $subjectId,
+        private array $outcomes,
+        private DateTimeImmutable $assignedAt,
+    ) {}
+
+    /**
+     * Also the cursor for the next page.
+     */
+    public function assignmentId(): PublicId
+    {
+        return $this->assignmentId;
+    }
+
+    public function workflowInstanceId(): PublicId
+    {
+        return $this->workflowInstanceId;
+    }
+
+    public function nodeExecutionId(): PublicId
+    {
+        return $this->nodeExecutionId;
+    }
+
+    public function workflowNodeId(): PublicId
+    {
+        return $this->workflowNodeId;
+    }
+
+    public function subjectType(): string
+    {
+        return $this->subjectType;
+    }
+
+    public function subjectId(): string
+    {
+        return $this->subjectId;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function outcomes(): array
+    {
+        return $this->outcomes;
+    }
+
+    public function assignedAt(): DateTimeImmutable
+    {
+        return $this->assignedAt;
+    }
+}
