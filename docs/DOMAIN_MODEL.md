@@ -1,7 +1,10 @@
 # Laravel Workflow Engine — Domain Model
 
-**Status:** Proposed — pending architecture review
+**Status:** Proposed — updated with accepted architecture decisions; remaining sections pending review
 **Related documents:** ARCHITECTURE.md, DECISIONS.md
+
+**Document version:** 0.2.0
+**Last updated:** 2026-12-22
 
 ## 1. Purpose
 
@@ -175,13 +178,23 @@ Responsibilities:
 - Identify the node within its workflow version.
 - Declare its registered node type.
 - Store validated node configuration.
+- For human-task nodes, store assignment, capability, action, SLA and
+  resubmission assignment configuration.
+
+Initial core node types are `core.start`, `core.human_task`, `core.action`
+and `core.end`.
+CAA officer titles and scrutiny levels are configured human-task instances,
+not engine node types. Conditional routing belongs to transitions.
 
 Invariants:
 
 - A node definition must not contain runtime execution state.
-- Only explicitly registered handlers may execute.
+- Only explicitly registered node types and action handlers may execute.
+- Workflow configuration cannot instantiate arbitrary PHP classes or supply
+  executable PHP code.
 - Node configuration must be validated before publication.
 - Node identity and execution occurrence identity are distinct.
+- A published version has exactly one start node and valid terminal end nodes.
 
 Each node has a globally unique UUIDv7 identifier. A node copied into
 another workflow version receives a new identifier. Cross-version
@@ -200,22 +213,50 @@ Responsibilities:
 - Declare transition evaluation type.
 - Store validated conditions and fallback configuration.
 
-Supported transition types:
+Transitions may be unconditional, conditional or a configured fallback.
+Other transition modes, including inclusive and parallel selection, require
+their own explicit semantics and are not implied by exclusive routing.
 
-- Exclusive
-- Inclusive
-- Parallel
-- Default fallback
+For exclusive conditional routing, exactly one matching condition is
+required. No match uses the fallback if configured; multiple matches are
+an ambiguity error. No match without a fallback is a controlled routing error.
 
 Invariants:
 
 - Source and destination nodes must belong to the same workflow version.
 - Transition evaluation must be deterministic.
+- Ambiguous conditional routing must never be resolved by implicit priority
+  or storage/insertion order.
 - Evaluation results must be recorded for relevant execution history.
 - Arbitrary unbounded graph cycles are rejected.
 - Controlled loops require termination conditions and iteration limits.
 
-### 4.5 WorkflowInstance
+### 4.5 Registered action-handler contract
+
+**Classification:** Extension contract, not a workflow aggregate.
+
+An action handler is registered by trusted host/package integration and
+referenced from workflow configuration by a stable action identifier.
+
+Responsibilities:
+
+- Declare and validate its input contract.
+- Execute the defined operation.
+- Return a declared result or failure.
+- Declare relevant execution characteristics for synchronous/asynchronous
+  handling and retry/recovery.
+
+Invariants:
+
+- Workflow configuration references registered identifiers, not arbitrary
+  PHP class names.
+- Handler invocation is subject to node state, configured capabilities and
+  host authorization.
+- External side effects do not run inside critical database transactions.
+- Retryable side effects require idempotency or an explicit reconciliation
+  strategy.
+
+### 4.6 WorkflowInstance
 
 **Classification:** Aggregate root.
 
@@ -238,6 +279,9 @@ Invariants:
 - Migration must be authorized and auditable.
 - Cancellation is terminal.
 - Suspension is reversible.
+- Return for applicant clarification is a non-terminal suspension.
+- Applicant resubmission resumes the existing instance and preserves its
+  pinned workflow version and execution history.
 
 Internal concepts:
 
@@ -251,7 +295,7 @@ The instance aggregate does not need to load every historical
 snapshot or execution record for each operation. Persistence and
 loading strategies must control aggregate size.
 
-### 4.6 NodeExecution
+### 4.7 NodeExecution
 
 **Classification:** Aggregate root.
 
@@ -279,7 +323,7 @@ Invariants:
 - Technical failure must remain distinguishable from business rejection.
 - Retry limits and recovery rules must be enforced.
 
-### 4.7 ExecutionAttempt
+### 4.8 ExecutionAttempt
 
 **Classification:** Entity owned by NodeExecution.
 
@@ -301,7 +345,7 @@ Invariants:
 - An expired worker lease does not prove that an external operation failed.
 - External operations must use idempotency mechanisms where supported.
 
-### 4.8 ExecutionToken
+### 4.9 ExecutionToken
 
 **Classification:** Aggregate root.
 
@@ -326,7 +370,7 @@ Invariants:
 Parent-child token relationships and exact identity rules remain
 subject to further execution-design review.
 
-### 4.9 ReviewStage
+### 4.10 ReviewStage
 
 **Classification:** Aggregate root.
 
@@ -357,7 +401,7 @@ Invariants:
 - Duplicate and conflicting decisions must be handled deterministically.
 - Delegation must not automatically create an additional approval vote.
 
-### 4.10 WorkflowAssignment
+### 4.11 WorkflowAssignment
 
 **Classification:** Entity owned by ReviewStage.
 
@@ -376,7 +420,7 @@ Invariants:
 - Assignment snapshots must not be silently rewritten.
 - Reviewer identity and delegated actor identity must remain distinguishable.
 
-### 4.11 ApprovalDecision
+### 4.12 ApprovalDecision
 
 **Classification:** Entity owned by ReviewStage.
 
@@ -403,7 +447,7 @@ Invariants:
 - Historical decisions must not be silently overwritten.
 - Approval and rejection behavior remain independently configurable.
 
-### 4.12 Delegation
+### 4.13 Delegation
 
 **Classification:** Entity owned by ReviewStage and associated with
 a specific WorkflowAssignment.
@@ -428,7 +472,7 @@ Invariants:
 - Historical decisions must retain the identity of the actor and the
   assignment or delegation under which the decision was submitted.
 
-### 4.13 BranchExecution
+### 4.14 BranchExecution
 
 **Classification:** Aggregate root.
 
@@ -464,7 +508,7 @@ BranchExecution references independently managed ExecutionToken
 aggregates. It coordinates them through application services rather
 than directly modifying their internal state.
 
-### 4.14 ExecutionBranch
+### 4.15 ExecutionBranch
 
 **Classification:** Entity owned by BranchExecution.
 
@@ -746,6 +790,15 @@ design.
 17. Runtime history must be preserved.
 18. Cross-aggregate operations requiring atomic consistency must be coordinated transactionally.
 19. External side effects must not execute inside critical database transactions.
+20. Return for clarification suspends rather than completes or cancels an instance.
+21. Resubmission resumes the existing instance pinned to its original version.
+22. Resubmission assignment follows the node's configured policy, defaulting
+    to the previous assignee.
+23. Final decision authority is defined by the configured workflow graph,
+    not a hardcoded role or officer title.
+24. Exclusive conditional routing rejects multiple matching conditions.
+25. Action execution uses explicitly registered handlers and stable identifiers.
+26. Workflow state, relevant history and outbox records commit atomically.
 
 ## 11. Security boundaries
 

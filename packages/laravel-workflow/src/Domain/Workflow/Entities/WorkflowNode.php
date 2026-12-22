@@ -42,6 +42,16 @@ final readonly class WorkflowNode
     }
 
     /**
+     * The registered action identifier an action node invokes, if configured.
+     */
+    public function action(): ?string
+    {
+        $action = $this->configuration()['action'] ?? null;
+
+        return is_string($action) && $action !== '' ? $action : null;
+    }
+
+    /**
      * @param  array<array-key, mixed>  $configuration
      */
     public function withConfiguration(array $configuration): self

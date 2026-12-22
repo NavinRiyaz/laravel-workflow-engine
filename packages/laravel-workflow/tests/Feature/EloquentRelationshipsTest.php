@@ -108,7 +108,7 @@ it('loads incoming and outgoing transitions for a node', function (): void {
     $middle = WorkflowNodeModel::query()->create([
         'public_id' => (string) Str::uuid7(),
         'workflow_version_id' => $version->id,
-        'type' => 'custom.approval',
+        'type' => 'core.human_task',
         'configuration' => [],
     ]);
 

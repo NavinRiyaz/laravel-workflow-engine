@@ -3,8 +3,8 @@
 **Project:** Laravel Workflow Engine
 **Visual product:** Laravel Workflow Studio
 **Status:** Initial decision baseline
-**Document version:** 0.1.0
-**Last updated:** 2026-11-10
+**Document version:** 0.2.0
+**Last updated:** 2026-12-22
 
 ---
 
@@ -737,18 +737,147 @@ workflow graphs across published versions.
 
 ---
 
+
+### ADR-061 — Initial workflow node types
+
+**Status:** Accepted
+
+The initial workflow definition model uses four core node types:
+
+- `core.start`: the single entry node for a published workflow version.
+- `core.human_task`: a step requiring an authorized human actor, with
+  node-specific assignment, capability, SLA and action configuration.
+- `core.action`: a step that invokes an explicitly registered action handler.
+- `core.end`: a terminal workflow outcome.
+
+Node type identifiers use the reserved `core.` namespace. Any other node type
+is rejected until a separate design decision introduces it.
+
+CAA officer titles, hierarchy levels and business-specific labels are configuration,
+not engine node types. Additional node types require a separate design decision
+and must have explicit execution semantics.
+
+This decision supersedes the broader initial node-category proposal in
+ARCHITECTURE.md §6.1 for the initial implementation. It does not silently
+remove the previously recorded parallel-execution decisions; parallel runtime
+support remains a separate capability and is not required for the initial CAA
+workflow unless a concrete SRS-backed use case is confirmed.
+
+### ADR-062 — Configurable final decision authority
+
+**Status:** Accepted
+
+The workflow graph determines which configured human-task node has final
+decision authority. The engine must not hardcode a CAA role, officer title or
+hierarchy level as the final authority.
+
+The final decision node may change between published workflow versions.
+Existing workflow instances remain pinned to their selected immutable version.
+
+A node designated for final decisions must still satisfy the node capability,
+registered action and host authorization requirements. Workflow configuration
+cannot grant permissions that the host application denies.
+
+### ADR-063 — Return for clarification is resumable
+
+**Status:** Accepted
+
+Returning a workflow for applicant clarification is a non-terminal suspension,
+not workflow completion and not cancellation.
+
+The workflow instance remains associated with its pinned workflow version.
+The return action, actor, reason, timestamp and relevant scrutiny information
+must be preserved. Applicant resubmission resumes the existing workflow
+execution and preserves its history; it does not create a new workflow instance.
+
+The engine's generic execution state is distinct from host application
+lifecycle statuses. The host integration maps the generic waiting/resumption
+events to its own business statuses.
+
+### ADR-064 — Configurable resubmission assignment policy
+
+**Status:** Accepted
+
+A human-task node may configure how assignment is resolved after applicant
+resubmission. Initial policy choices are:
+
+- `previous_assignee`: return to the officer who issued the return.
+- `node_assignment`: resolve assignment using the node's normal assignment
+  strategy.
+- `specific_assignee`: assign to a configured identity, subject to host
+  authorization and applicable availability checks.
+
+The default policy is `previous_assignee`. If that assignee cannot receive
+the task, the configured fallback assignment policy applies. Exact
+unavailability detection and fallback resolution contracts remain to be
+specified before assignment implementation.
+
+### ADR-065 — Registered action-handler extension point
+
+**Status:** Accepted
+
+The engine invokes actions through explicitly registered action handlers.
+Workflow definitions reference stable registered action identifiers and
+validated configuration; they must not supply arbitrary PHP class names or
+executable code.
+
+Handlers have explicit input/output contracts and declared execution
+characteristics. The engine validates the current node, action availability,
+capabilities and authorization before invocation. Handler failures are
+recorded and processed through defined retry/recovery policies.
+
+This action-handler registry is distinct from node-type registration:
+a node type defines execution semantics, while an action handler implements
+a specific operation that may be made available to a human-task node or
+invoked by an action node.
+
+### ADR-066 — Transactional state changes and outbox
+
+**Status:** Accepted
+
+When one workflow operation changes durable workflow state and schedules
+an event or external side effect, the workflow state, relevant history and
+outbox record must be committed atomically in the same database transaction.
+
+Outbox dispatch and external side effects occur after commit through
+background processing. Delivery is at-least-once; consumers and handlers
+must use idempotency and deduplication where applicable. External network
+calls and other non-transactional side effects must not execute inside
+critical database transactions.
+
+### ADR-067 — Reject ambiguous conditional routing
+
+**Status:** Accepted
+
+For an exclusive conditional-routing decision, evaluate all applicable
+explicit conditions. Exactly one match selects its transition. No explicit
+match selects the configured fallback, if present. No match and no fallback
+produces a controlled routing error. More than one matching condition
+produces an ambiguity error; the engine must not silently choose by
+insertion order, database order or implicit priority.
+
+Publication validation should detect provable configuration problems,
+including provable overlaps where feasible. Runtime evaluation remains
+authoritative because static validation cannot prove every possible
+expression combination.
+
+This decision does not define the expression language or authorize arbitrary
+expressions. The expression-language choice remains open.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:
 
-1. Exact initial node types and node configuration schemas.
+1. Exact node configuration schemas and handler input/output contracts.
 2. Final database table structure and indexes.
 3. Final public PHP service contracts.
 4. Final REST API resource and endpoint contracts.
 5. Exact workflow schema format and schema versioning policy.
 6. Exact migration mapping and rollback contracts.
 7. Exact default retention periods and archival policies.
-8. Multi-tenancy architecture, if required in a future release.
+8. Expression-language implementation and supported operators/functions.
+9. Exact resubmission fallback and assignee-availability resolution contracts.
+10. Multi-tenancy architecture, if required in a future release.
 
 These are not permission to make undocumented assumptions. Record each important choice before implementing it.
 

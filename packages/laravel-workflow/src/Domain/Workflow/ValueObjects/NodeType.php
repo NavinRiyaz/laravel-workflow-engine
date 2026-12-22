@@ -6,25 +6,52 @@ namespace NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects;
 
 use InvalidArgumentException;
 
+/**
+ * The core workflow node types (ADR-061).
+ *
+ * New node types require a separate design decision, so any other value is rejected.
+ */
 final readonly class NodeType
 {
     public const START = 'core.start';
 
+    public const HUMAN_TASK = 'core.human_task';
+
+    public const ACTION = 'core.action';
+
     public const END = 'core.end';
+
+    private const SUPPORTED = [
+        self::START,
+        self::HUMAN_TASK,
+        self::ACTION,
+        self::END,
+    ];
 
     public function __construct(
         private string $value,
     ) {
-        if (! self::isValid($value)) {
-            throw new InvalidArgumentException(
-                'The node type must be a valid lowercase, dot-separated identifier.'
-            );
+        if (! in_array($value, self::SUPPORTED, true)) {
+            throw new InvalidArgumentException(sprintf(
+                'The workflow node type "%s" is not supported.',
+                $value,
+            ));
         }
     }
 
     public static function start(): self
     {
         return new self(self::START);
+    }
+
+    public static function humanTask(): self
+    {
+        return new self(self::HUMAN_TASK);
+    }
+
+    public static function action(): self
+    {
+        return new self(self::ACTION);
     }
 
     public static function end(): self
@@ -35,6 +62,16 @@ final readonly class NodeType
     public function isStart(): bool
     {
         return $this->value === self::START;
+    }
+
+    public function isHumanTask(): bool
+    {
+        return $this->value === self::HUMAN_TASK;
+    }
+
+    public function isAction(): bool
+    {
+        return $this->value === self::ACTION;
     }
 
     public function isEnd(): bool
@@ -55,13 +92,5 @@ final readonly class NodeType
     public function __toString(): string
     {
         return $this->value;
-    }
-
-    private static function isValid(string $value): bool
-    {
-        return preg_match(
-            '/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/D',
-            $value,
-        ) === 1;
     }
 }

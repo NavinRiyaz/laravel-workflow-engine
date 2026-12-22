@@ -15,7 +15,7 @@ function createWorkflowNodeId(): PublicId
 
 it('creates a workflow node with its identity, type and configuration', function (): void {
     $id = createWorkflowNodeId();
-    $type = new NodeType('review');
+    $type = NodeType::humanTask();
     $configuration = [
         'approval_mode' => 'all',
         'minimum_approvals' => 2,
@@ -31,7 +31,7 @@ it('creates a workflow node with its identity, type and configuration', function
 it('creates a node with empty configuration', function (): void {
     $node = new WorkflowNode(
         createWorkflowNodeId(),
-        new NodeType('trigger.start'),
+        NodeType::humanTask(),
         [],
     );
 
@@ -50,7 +50,7 @@ it('preserves nested configuration values', function (): void {
 
     $node = new WorkflowNode(
         createWorkflowNodeId(),
-        new NodeType('review'),
+        NodeType::humanTask(),
         $configuration,
     );
 
@@ -60,14 +60,14 @@ it('preserves nested configuration values', function (): void {
 it('rejects numeric keys in the top-level configuration', function (): void {
     new WorkflowNode(
         createWorkflowNodeId(),
-        new NodeType('review'),
+        NodeType::humanTask(),
         ['invalid-list-entry'],
     );
 })->throws(InvalidArgumentException::class);
 
 it('creates a replacement node with updated configuration and the same identity', function (): void {
     $id = createWorkflowNodeId();
-    $type = new NodeType('review');
+    $type = NodeType::humanTask();
 
     $node = new WorkflowNode($id, $type, [
         'approval_mode' => 'any',
@@ -91,9 +91,33 @@ it('creates a replacement node with updated configuration and the same identity'
 it('rejects invalid replacement configuration', function (): void {
     $node = new WorkflowNode(
         createWorkflowNodeId(),
-        new NodeType('review'),
+        NodeType::humanTask(),
         [],
     );
 
     $node->withConfiguration(['invalid-list-entry']);
 })->throws(InvalidArgumentException::class);
+
+it('returns the configured action identifier', function (): void {
+    $node = new WorkflowNode(
+        createWorkflowNodeId(),
+        NodeType::action(),
+        ['action' => 'documents.generate'],
+    );
+
+    expect($node->action())->toBe('documents.generate');
+});
+
+it('returns no action identifier when none is configured', function (array $configuration): void {
+    $node = new WorkflowNode(
+        createWorkflowNodeId(),
+        NodeType::action(),
+        $configuration,
+    );
+
+    expect($node->action())->toBeNull();
+})->with([
+    'missing' => [[]],
+    'empty string' => [['action' => '']],
+    'not a string' => [['action' => ['documents.generate']]],
+]);

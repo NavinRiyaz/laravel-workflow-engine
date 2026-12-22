@@ -13,7 +13,7 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 
 function createFingerprintNode(
     string $id,
-    string $type = 'review',
+    string $type = 'core.human_task',
     array $configuration = [],
 ): WorkflowNode {
     return new WorkflowNode(
@@ -60,13 +60,13 @@ function fingerprintFixture(): array
 {
     $nodeA = createFingerprintNode(
         '019a0000-0000-7000-8000-000000000001',
-        'review',
+        'core.human_task',
         ['role' => 'manager'],
     );
 
     $nodeB = createFingerprintNode(
         '019a0000-0000-7000-8000-000000000002',
-        'approval',
+        'core.human_task',
         ['required' => true],
     );
 
@@ -117,7 +117,7 @@ it('generates the same fingerprint regardless of transition insertion order', fu
 
     $nodeC = createFingerprintNode(
         '019a0000-0000-7000-8000-000000000004',
-        'notification',
+        'core.action',
     );
 
     $transitionA = createFingerprintTransition(
@@ -156,7 +156,7 @@ it('changes the fingerprint when a node type changes', function () {
 
     $changedNode = createFingerprintNode(
         $nodeA->id()->toString(),
-        'notification',
+        'core.action',
         ['role' => 'manager'],
     );
 
@@ -179,7 +179,7 @@ it('changes the fingerprint when node configuration changes', function () {
 
     $changedNode = createFingerprintNode(
         $nodeA->id()->toString(),
-        'review',
+        'core.human_task',
         ['role' => 'director'],
     );
 
@@ -197,7 +197,7 @@ it('changes the fingerprint when transition endpoints change', function () {
 
     $nodeC = createFingerprintNode(
         '019a0000-0000-7000-8000-000000000004',
-        'approval',
+        'core.human_task',
     );
 
     $original = createFingerprintVersion(
@@ -282,7 +282,7 @@ it('changes the fingerprint when a node is added', function () {
 
     $nodeC = createFingerprintNode(
         '019a0000-0000-7000-8000-000000000004',
-        'notification',
+        'core.action',
     );
 
     $changed = createFingerprintVersion(
@@ -299,13 +299,13 @@ it('preserves configuration list ordering in the fingerprint', function () {
 
     $firstNode = createFingerprintNode(
         $nodeA->id()->toString(),
-        'review',
+        'core.human_task',
         ['steps' => ['review', 'approve']],
     );
 
     $secondNode = createFingerprintNode(
         $nodeA->id()->toString(),
-        'review',
+        'core.human_task',
         ['steps' => ['approve', 'review']],
     );
 
@@ -333,7 +333,7 @@ it('changes the fingerprint when a node ID changes', function () {
 
     $changedNode = createFingerprintNode(
         '019a0000-0000-7000-8000-000000000099',
-        'review',
+        'core.human_task',
         ['role' => 'manager'],
     );
 
@@ -384,7 +384,7 @@ it('generates the same fingerprint regardless of associative configuration key o
 
     $firstNode = createFingerprintNode(
         $nodeA->id()->toString(),
-        'review',
+        'core.human_task',
         [
             'settings' => [
                 'role' => 'manager',
@@ -395,7 +395,7 @@ it('generates the same fingerprint regardless of associative configuration key o
 
     $secondNode = createFingerprintNode(
         $nodeA->id()->toString(),
-        'review',
+        'core.human_task',
         [
             'settings' => [
                 'priority' => 2,

@@ -5,14 +5,14 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\ActionHandler;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
-use NavinPrakash\LaravelWorkflow\Application\Contracts\NodeHandler;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionInput;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionResult;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionTokenOwnershipException;
-use NavinPrakash\LaravelWorkflow\Application\Services\NodeHandlerRegistry;
+use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Application\Services\WorkflowExecutionService;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
@@ -82,8 +82,8 @@ it('executes a published workflow from start to end and persists its results', f
 
     $version->addNode(new WorkflowNode(
         $taskId,
-        new NodeType('custom.task'),
-        ['label' => 'Approve application'],
+        NodeType::action(),
+        ['action' => 'tests.task', 'label' => 'Approve application'],
     ));
 
     $version->addNode(new WorkflowNode(
@@ -116,7 +116,7 @@ it('executes a published workflow from start to end and persists its results', f
 
     $versionRepository->save($version);
 
-    $handler = new class($clock) implements NodeHandler
+    $handler = new class($clock) implements ActionHandler
     {
         public function __construct(
             private Clock $clock,
@@ -168,9 +168,9 @@ it('executes a published workflow from start to end and persists its results', f
         }
     };
 
-    $registry = app(NodeHandlerRegistry::class);
+    $registry = app(ActionHandlerRegistry::class);
 
-    $registry->register(new NodeType('custom.task'), $handler);
+    $registry->register('tests.task', $handler);
 
     $service = app(WorkflowExecutionService::class);
 
@@ -280,7 +280,7 @@ it('waits for a task and resumes it until completion', function (): void {
     $version = new WorkflowVersion($versionId, $definitionId);
 
     $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
-    $version->addNode(new WorkflowNode($taskId, new NodeType('custom.approval'), []));
+    $version->addNode(new WorkflowNode($taskId, NodeType::action(), ['action' => 'tests.approval']));
     $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
 
     $version->addTransition(new WorkflowTransition(
@@ -305,7 +305,7 @@ it('waits for a task and resumes it until completion', function (): void {
     $version->publish((new GraphValidator)->validate($version));
     $repository->save($version);
 
-    $handler = new class implements NodeHandler
+    $handler = new class implements ActionHandler
     {
         public int $calls = 0;
 
@@ -325,8 +325,8 @@ it('waits for a task and resumes it until completion', function (): void {
         }
     };
 
-    app(NodeHandlerRegistry::class)->register(
-        new NodeType('custom.approval'),
+    app(ActionHandlerRegistry::class)->register(
+        'tests.approval',
         $handler,
     );
 
@@ -403,7 +403,7 @@ it('marks the workflow as failed when a node handler throws an exception', funct
     $version = new WorkflowVersion($versionId, $definitionId);
 
     $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
-    $version->addNode(new WorkflowNode($taskId, new NodeType('custom.failing'), []));
+    $version->addNode(new WorkflowNode($taskId, NodeType::action(), ['action' => 'tests.failing']));
     $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
 
     $version->addTransition(new WorkflowTransition(
@@ -428,7 +428,7 @@ it('marks the workflow as failed when a node handler throws an exception', funct
     $version->publish((new GraphValidator)->validate($version));
     $repository->save($version);
 
-    $handler = new class implements NodeHandler
+    $handler = new class implements ActionHandler
     {
         public function handle(ExecutionInput $input): ExecutionResult
         {
@@ -436,8 +436,8 @@ it('marks the workflow as failed when a node handler throws an exception', funct
         }
     };
 
-    app(NodeHandlerRegistry::class)->register(
-        new NodeType('custom.failing'),
+    app(ActionHandlerRegistry::class)->register(
+        'tests.failing',
         $handler,
     );
 
@@ -491,7 +491,7 @@ it('fails safely when a task has multiple outgoing transitions', function (): vo
     $version = new WorkflowVersion($versionId, $definitionId);
 
     $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
-    $version->addNode(new WorkflowNode($taskId, new NodeType('custom.branching'), []));
+    $version->addNode(new WorkflowNode($taskId, NodeType::action(), ['action' => 'tests.branching']));
     $version->addNode(new WorkflowNode($approvedEndId, NodeType::end(), []));
     $version->addNode(new WorkflowNode($rejectedEndId, NodeType::end(), []));
 
@@ -529,7 +529,7 @@ it('fails safely when a task has multiple outgoing transitions', function (): vo
 
     $repository->save($version);
 
-    $handler = new class implements NodeHandler
+    $handler = new class implements ActionHandler
     {
         public function handle(ExecutionInput $input): ExecutionResult
         {
@@ -539,8 +539,8 @@ it('fails safely when a task has multiple outgoing transitions', function (): vo
         }
     };
 
-    app(NodeHandlerRegistry::class)->register(
-        new NodeType('custom.branching'),
+    app(ActionHandlerRegistry::class)->register(
+        'tests.branching',
         $handler,
     );
 
@@ -635,8 +635,8 @@ it('recovers an expired worker claim and rejects the stale worker result', funct
     $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
     $version->addNode(new WorkflowNode(
         $taskId,
-        new NodeType('custom.recoverable'),
-        [],
+        NodeType::action(),
+        ['action' => 'tests.recoverable'],
     ));
     $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
 
@@ -662,7 +662,7 @@ it('recovers an expired worker claim and rejects the stale worker result', funct
     $version->publish((new GraphValidator)->validate($version));
     $versionRepository->save($version);
 
-    $handler = new class($clock) implements NodeHandler
+    $handler = new class($clock) implements ActionHandler
     {
         public int $calls = 0;
 
@@ -711,8 +711,8 @@ it('recovers an expired worker claim and rejects the stale worker result', funct
         }
     };
 
-    app(NodeHandlerRegistry::class)->register(
-        new NodeType('custom.recoverable'),
+    app(ActionHandlerRegistry::class)->register(
+        'tests.recoverable',
         $handler,
     );
 
@@ -895,7 +895,7 @@ it('cancels a running workflow and revokes the active worker lease', function ()
     $version = new WorkflowVersion($versionId, $definitionId);
 
     $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
-    $version->addNode(new WorkflowNode($taskId, new NodeType('custom.cancellable'), []));
+    $version->addNode(new WorkflowNode($taskId, NodeType::action(), ['action' => 'tests.cancellable']));
     $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
 
     $version->addTransition(new WorkflowTransition(
@@ -920,7 +920,7 @@ it('cancels a running workflow and revokes the active worker lease', function ()
     $version->publish((new GraphValidator)->validate($version));
     $repository->save($version);
 
-    $handler = new class implements NodeHandler
+    $handler = new class implements ActionHandler
     {
         public mixed $cancelledState = null;
 
@@ -950,8 +950,8 @@ it('cancels a running workflow and revokes the active worker lease', function ()
         }
     };
 
-    app(NodeHandlerRegistry::class)->register(
-        new NodeType('custom.cancellable'),
+    app(ActionHandlerRegistry::class)->register(
+        'tests.cancellable',
         $handler,
     );
 
@@ -1027,7 +1027,7 @@ it('cancels a waiting workflow while preserving completed node history', functio
     $version = new WorkflowVersion($versionId, $definitionId);
 
     $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
-    $version->addNode(new WorkflowNode($taskId, new NodeType('custom.waiting'), []));
+    $version->addNode(new WorkflowNode($taskId, NodeType::action(), ['action' => 'tests.waiting']));
     $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
 
     $version->addTransition(new WorkflowTransition(
@@ -1052,7 +1052,7 @@ it('cancels a waiting workflow while preserving completed node history', functio
     $version->publish((new GraphValidator)->validate($version));
     $repository->save($version);
 
-    $handler = new class implements NodeHandler
+    $handler = new class implements ActionHandler
     {
         public function handle(ExecutionInput $input): ExecutionResult
         {
@@ -1062,8 +1062,8 @@ it('cancels a waiting workflow while preserving completed node history', functio
         }
     };
 
-    app(NodeHandlerRegistry::class)->register(
-        new NodeType('custom.waiting'),
+    app(ActionHandlerRegistry::class)->register(
+        'tests.waiting',
         $handler,
     );
 
@@ -1288,7 +1288,7 @@ it('rejects cancellation of a failed workflow without changing its state', funct
     $version = new WorkflowVersion($versionId, $definitionId);
 
     $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
-    $version->addNode(new WorkflowNode($taskId, new NodeType('custom.failing'), []));
+    $version->addNode(new WorkflowNode($taskId, NodeType::action(), ['action' => 'tests.failing']));
     $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
 
     $version->addTransition(new WorkflowTransition(
@@ -1313,7 +1313,7 @@ it('rejects cancellation of a failed workflow without changing its state', funct
     $version->publish((new GraphValidator)->validate($version));
     $repository->save($version);
 
-    $handler = new class implements NodeHandler
+    $handler = new class implements ActionHandler
     {
         public function handle(ExecutionInput $input): ExecutionResult
         {
@@ -1321,8 +1321,8 @@ it('rejects cancellation of a failed workflow without changing its state', funct
         }
     };
 
-    app(NodeHandlerRegistry::class)->register(
-        new NodeType('custom.failing'),
+    app(ActionHandlerRegistry::class)->register(
+        'tests.failing',
         $handler,
     );
 
@@ -1713,4 +1713,114 @@ it('rolls back all cancellation changes when token persistence fails', function 
         ->where('workflow_instance_id', $persistedInstance->getKey())
         ->where('status', ExecutionTokenStatus::Created->value)
         ->count())->toBe(1);
+});
+
+function publishHumanTaskWorkflow(): PublicId
+{
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $taskId = PublicId::fromString((string) Str::uuid7());
+    $endId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($taskId, NodeType::humanTask(), ['label' => 'Junior clerk review']));
+    $version->addNode(new WorkflowNode($endId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $taskId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $taskId,
+        $endId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    return $versionId;
+}
+
+it('waits at a human task without claiming the token', function (): void {
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: publishHumanTaskWorkflow(),
+        subjectType: 'application',
+        subjectId: '7001',
+    );
+
+    $waitingState = $service->run($initialState->instance()->id());
+
+    expect($waitingState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Waiting)
+        ->and($waitingState->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Waiting)
+        ->and($waitingState->executionTokens()[0]->lease())
+        ->toBeNull()
+        ->and($waitingState->nodeExecutions())
+        ->toHaveCount(2)
+        ->and($waitingState->nodeExecutions()[0]->status())
+        ->toBe(NodeExecutionStatus::Completed)
+        ->and($waitingState->nodeExecutions()[1]->status())
+        ->toBe(NodeExecutionStatus::Waiting);
+});
+
+it('completes a human task and finishes the workflow when resumed', function (): void {
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: publishHumanTaskWorkflow(),
+        subjectType: 'application',
+        subjectId: '7002',
+    );
+
+    $service->run($initialState->instance()->id());
+
+    $completedState = $service->resume($initialState->instance()->id());
+
+    expect($completedState->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Completed)
+        ->and($completedState->executionTokens()[0]->status())
+        ->toBe(ExecutionTokenStatus::Completed)
+        ->and($completedState->nodeExecutions())
+        ->toHaveCount(3)
+        ->and($completedState->nodeExecutions()[1]->status())
+        ->toBe(NodeExecutionStatus::Completed)
+        ->and($completedState->nodeExecutions()[2]->status())
+        ->toBe(NodeExecutionStatus::Completed);
+});
+
+it('does not recover a workflow waiting at a human task', function (): void {
+    $service = app(WorkflowExecutionService::class);
+
+    $initialState = $service->start(
+        workflowVersionId: publishHumanTaskWorkflow(),
+        subjectType: 'application',
+        subjectId: '7003',
+    );
+
+    $service->run($initialState->instance()->id());
+
+    expect(fn () => $service->recover($initialState->instance()->id()))
+        ->toThrow(LogicException::class, 'Only a running workflow execution can be recovered.');
 });

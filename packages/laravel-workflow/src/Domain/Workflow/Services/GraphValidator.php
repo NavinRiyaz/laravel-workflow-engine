@@ -41,6 +41,12 @@ final class GraphValidator
             if ($node->type()->isEnd()) {
                 $endNodes[$nodeId] = true;
             }
+
+            if ($node->type()->isAction() && $node->action() === null) {
+                throw new DomainException(
+                    'A workflow action node must define an action identifier.'
+                );
+            }
         }
 
         foreach ($version->transitions() as $transition) {

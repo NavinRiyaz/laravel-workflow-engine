@@ -4,7 +4,7 @@
 **Project:** Laravel Workflow Engine
 **Visual product:** Laravel Workflow Studio
 **Architecture style:** Modular architecture with selective Hexagonal Architecture principles
-**Document version:** 0.1.0
+**Document version:** 0.2.0
 
 ---
 
@@ -278,41 +278,35 @@ Core concepts:
 - Assignment configuration.
 - Approval configuration.
 
-### 6.1 Node categories
+### 6.1 Initial core node types
 
-Initial node categories:
+The initial workflow model uses four core node types:
 
-**Trigger nodes**
-- Start.
-- Application submitted.
-- External event.
+- **Start (`core.start`):** the single entry point of a published workflow version.
+- **Human task (`core.human_task`):** work requiring an authorized human actor.
+  Its versioned configuration may define the responsible role or assignment
+  target, capabilities, available actions, SLA and resubmission assignment
+  policy.
+- **Action (`core.action`):** invokes an explicitly registered action handler
+  without requiring a human task to be performed at that node.
+- **End (`core.end`):** represents a terminal workflow outcome.
 
-**Review nodes**
-- Scrutiny.
-- Individual approval.
-- Team review.
-- Document verification.
+CAA-specific stages such as Junior Clerk review, additional scrutiny,
+Member Secretary review or Director approval are configured instances of
+human-task nodes. They are not separate engine node types.
 
-**Logic nodes**
-- Condition.
-- Decision.
-- Parallel split.
-- Join.
+Conditional routing is expressed by transitions, not by creating a separate
+condition node. Notifications, document generation and similar operations
+are provided through registered action handlers rather than requiring a
+new node type for each operation.
 
-**Utility nodes**
-- Assignment.
-- Notification.
-- Delay.
-- SLA and escalation.
+The node-type registry may be extended by trusted package integrations, but
+new node types require explicit execution semantics and a separate design
+decision. Workflow JSON must never instantiate arbitrary PHP classes.
 
-**Terminal nodes**
-- Completed.
-- Rejected.
-- Cancelled.
-
-The node registry will support built-in and explicitly registered custom handlers.
-
-Untrusted workflow JSON must never be allowed to instantiate arbitrary PHP classes.
+Parallel split/join execution remains a separately designed capability.
+It is not implied by the four initial node types and is not required for the
+initial CAA workflow without a confirmed business use case.
 
 ## 7. Editor document and runtime definition
 
@@ -360,6 +354,11 @@ Version selection supports:
 - Effective-date default selection.
 
 Every workflow instance is pinned to its selected published version.
+
+The final decision authority is configured by the workflow graph rather
+than hardcoded to a CAA role or officer title. A later published version
+may designate a different human-task node as the final decision node;
+existing instances continue on their pinned version.
 
 Effective periods must not overlap for the same workflow definition.
 
@@ -422,14 +421,24 @@ Token creation and movement must be transaction-safe and idempotent.
 
 ### 9.3 Transition evaluation
 
-Supported transition modes:
+Transitions connect nodes and may be unconditional or conditional. A
+fallback transition is evaluated only when no explicit conditional
+transition matches.
 
-- Exclusive: exactly one eligible connection.
-- Inclusive: all matching connections.
-- Parallel: all configured connections.
-- Default fallback: configured fallback when no condition matches.
+For an exclusive conditional-routing decision:
 
-Evaluation must be deterministic and recorded in execution history.
+- Exactly one matching condition selects that transition.
+- No matching condition selects the configured fallback, if present.
+- No matching condition and no fallback produces a controlled routing error.
+- More than one matching condition produces an ambiguity error.
+
+The engine must not resolve ambiguity through insertion order, database
+order or implicit priority. Record the evaluated conditions, selected
+transition or routing error in execution history.
+
+Other transition modes, including inclusive and parallel selection, remain
+subject to their separately defined semantics. They must not be conflated
+with exclusive conditional routing.
 
 ### 9.4 Parallel execution
 
@@ -533,20 +542,29 @@ Evaluate restrictions during assignment resolution and immediately before sensit
 
 ## 12. Return and resubmission architecture
 
-Stages may define allowed return destinations:
+A return for applicant clarification is a non-terminal suspension. It is
+not workflow completion and is distinct from cancellation.
 
-- Applicant.
-- Previous stage.
-- Specific earlier stage.
-- Dedicated correction stage.
+The return operation records the actor, reason, timestamp and relevant
+scrutiny information. The workflow instance remains pinned to its selected
+published workflow version. Applicant resubmission resumes the existing
+workflow execution and preserves its history; it does not create a new
+workflow instance.
 
-Return requires a reason.
+Each human-task node may configure its resubmission assignment policy:
 
-Each return cycle is recorded.
+- `previous_assignee` (default): return to the officer who issued the return.
+- `node_assignment`: resolve through the node's normal assignment strategy.
+- `specific_assignee`: resolve to a configured identity, subject to host
+  authorization and applicable availability checks.
 
-Revisiting a node creates a new node execution rather than overwriting earlier history.
+If the previous assignee cannot receive the task, the configured fallback
+assignment policy applies. The exact availability and fallback resolution
+contracts remain to be specified.
 
-Previously approved stages may be preserved or sent for re-review according to configured policy.
+Re-entering a node creates a new NodeExecution rather than overwriting
+earlier history. The host application maps generic workflow waiting and
+resumption events to its own business lifecycle statuses.
 
 ## 13. Database architecture
 
@@ -670,7 +688,10 @@ Initial domain events:
 
 Workflow state, audit history and outbox records must commit in the same database transaction.
 
-The dispatcher publishes events after commit.
+The dispatcher publishes events after commit. Workflow state, relevant
+history and outbox records are committed atomically. External side effects
+are processed after commit and must not execute inside critical database
+transactions.
 
 Delivery is at-least-once, not exactly-once.
 
@@ -823,9 +844,14 @@ Versioned business rules and execution settings.
 
 Authentication, authorization, identity, assignment, document, notification and tenancy adapters.
 
-Custom node handlers must be explicitly registered.
+Custom node types and action handlers must be explicitly registered.
 
-Node-handler contracts must be versioned and validated.
+A node type defines execution semantics; an action handler implements a
+specific operation referenced by a stable registered action identifier.
+Workflow definitions must not provide arbitrary PHP class names or executable
+code. Handler input/output contracts and execution characteristics must be
+validated. The engine checks node state, configured capabilities and host
+authorization before invocation.
 
 Do not trust class names supplied through workflow JSON.
 

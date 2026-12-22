@@ -5,8 +5,13 @@ declare(strict_types=1);
 namespace NavinPrakash\LaravelWorkflow\Tests\Unit\Application\UseCases;
 
 use DomainException;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\ActionHandler;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
+use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionInput;
+use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionResult;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\ActionHandlerNotFound;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionNotFound;
+use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\PublishWorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
@@ -79,13 +84,66 @@ function createPublishTestVersion(): WorkflowVersion
     return $version;
 }
 
+/**
+ * @param  array<string, mixed>  $actionConfiguration
+ */
+function createPublishTestVersionWithAction(array $actionConfiguration): WorkflowVersion
+{
+    $version = new WorkflowVersion(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000010'),
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000011'),
+    );
+
+    $start = new WorkflowNode(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000020'),
+        NodeType::start(),
+        [],
+    );
+
+    $action = new WorkflowNode(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000023'),
+        NodeType::action(),
+        $actionConfiguration,
+    );
+
+    $end = new WorkflowNode(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000021'),
+        NodeType::end(),
+        [],
+    );
+
+    $version->addNode($start);
+    $version->addNode($action);
+    $version->addNode($end);
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000024'),
+        $start->id(),
+        $action->id(),
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString('01933b5e-7b00-7000-8000-000000000025'),
+        $action->id(),
+        $end->id(),
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    return $version;
+}
+
 beforeEach(function (): void {
     $this->repository = new PublishWorkflowVersionTest;
     $this->validator = new GraphValidator;
+    $this->actionHandlers = new ActionHandlerRegistry;
 
     $this->useCase = new PublishWorkflowVersion(
         $this->repository,
         $this->validator,
+        $this->actionHandlers,
     );
 });
 
@@ -186,10 +244,54 @@ it('propagates repository persistence failures', function (): void {
     $useCase = new PublishWorkflowVersion(
         $repository,
         new GraphValidator,
+        new ActionHandlerRegistry,
     );
 
     expect(fn () => $useCase->execute($version->id()))
         ->toThrow(RuntimeException::class, 'Persistence failed.');
 
     expect($version->status())->toBe(WorkflowVersionStatus::Published);
+});
+
+it('publishes a workflow version whose action is registered', function (): void {
+    $this->actionHandlers->register('documents.generate', new class implements ActionHandler
+    {
+        public function handle(ExecutionInput $input): ExecutionResult
+        {
+            return ExecutionResult::completed();
+        }
+    });
+
+    $version = createPublishTestVersionWithAction(['action' => 'documents.generate']);
+
+    $this->repository->version = $version;
+
+    $this->useCase->execute($version->id());
+
+    expect($version->status())->toBe(WorkflowVersionStatus::Published)
+        ->and($this->repository->saveCalls)->toBe(1);
+});
+
+it('does not publish a workflow version whose action is not registered', function (): void {
+    $version = createPublishTestVersionWithAction(['action' => 'documents.unknown']);
+
+    $this->repository->version = $version;
+
+    expect(fn () => $this->useCase->execute($version->id()))
+        ->toThrow(ActionHandlerNotFound::class);
+
+    expect($version->status())->toBe(WorkflowVersionStatus::Draft)
+        ->and($this->repository->saveCalls)->toBe(0);
+});
+
+it('does not publish an action node without an action identifier', function (): void {
+    $version = createPublishTestVersionWithAction([]);
+
+    $this->repository->version = $version;
+
+    expect(fn () => $this->useCase->execute($version->id()))
+        ->toThrow(DomainException::class, 'A workflow action node must define an action identifier.');
+
+    expect($version->status())->toBe(WorkflowVersionStatus::Draft)
+        ->and($this->repository->saveCalls)->toBe(0);
 });

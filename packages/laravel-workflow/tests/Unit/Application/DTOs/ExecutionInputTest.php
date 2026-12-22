@@ -17,7 +17,7 @@ it('holds the data required by a node handler', function (): void {
 
     $node = new WorkflowNode(
         PublicId::fromString((string) Uuid::v7()),
-        new NodeType('custom.task'),
+        NodeType::action(),
         ['action' => 'review_application'],
     );
 

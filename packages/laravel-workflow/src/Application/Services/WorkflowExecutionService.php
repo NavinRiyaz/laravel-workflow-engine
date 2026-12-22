@@ -34,7 +34,7 @@ final readonly class WorkflowExecutionService
         private ExecutionRepository $executionRepository,
         private WorkflowVersionRepository $workflowVersionRepository,
         private IdentifierGenerator $identifierGenerator,
-        private NodeHandlerRegistry $nodeHandlerRegistry,
+        private ActionHandlerRegistry $actionHandlers,
         private Clock $clock,
     ) {}
 
@@ -257,9 +257,9 @@ final readonly class WorkflowExecutionService
             );
         }
 
-        if ($node->type()->isStart() || $node->type()->isEnd()) {
+        if (! $node->type()->isAction()) {
             throw new LogicException(
-                'Only a running task node can be recovered.',
+                'Only a running action node can be recovered.',
             );
         }
 
@@ -378,6 +378,18 @@ final readonly class WorkflowExecutionService
                 return $this->save($state);
             }
 
+            if ($node->type()->isHumanTask()) {
+                $state = $this->executeHumanTask(
+                    $state,
+                    $version,
+                    $token,
+                    $node,
+                    $nodeExecution,
+                );
+
+                continue;
+            }
+
             if ($recoveredClaimId !== null) {
                 if (
                     $token->status() !== ExecutionTokenStatus::Running
@@ -430,7 +442,7 @@ final readonly class WorkflowExecutionService
             }
 
             try {
-                $handler = $this->nodeHandlerRegistry->get($node->type());
+                $handler = $this->actionHandlers->get((string) $node->action());
 
                 $result = $handler->handle(new ExecutionInput(
                     workflowInstanceId: $state->instance()->id(),
@@ -517,6 +529,35 @@ final readonly class WorkflowExecutionService
         $state = $this->save($state);
 
         return $this->run($state->instance()->id());
+    }
+
+    /**
+     * A human task runs no handler code, so it needs no worker claim.
+     *
+     * The first visit waits for the human. Resuming the workflow means
+     * the task is done, so the second visit completes it and moves on.
+     */
+    private function executeHumanTask(
+        ExecutionState $state,
+        WorkflowVersion $version,
+        ExecutionToken $token,
+        WorkflowNode $node,
+        NodeExecution $nodeExecution,
+    ): ExecutionState {
+        $token->start();
+
+        if ($nodeExecution->status() === NodeExecutionStatus::Pending) {
+            $nodeExecution->start();
+            $nodeExecution->wait();
+            $token->wait();
+            $state->instance()->wait();
+
+            return $this->save($state);
+        }
+
+        $nodeExecution->complete();
+
+        return $this->advance($state, $version, $token, $node);
     }
 
     private function rejectUnsupportedTransition(

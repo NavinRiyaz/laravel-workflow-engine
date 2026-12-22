@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
+use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\PublishWorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
@@ -62,6 +63,7 @@ it('persists a published workflow version through the application use case', fun
     $useCase = new PublishWorkflowVersion(
         $repository,
         new GraphValidator,
+        new ActionHandlerRegistry,
     );
 
     $useCase->execute($versionId);

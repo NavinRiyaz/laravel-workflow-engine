@@ -16,13 +16,13 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 it('rejects a workflow graph containing an arbitrary cycle', function () {
     $nodeA = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000001'),
-        new NodeType('review'),
+        NodeType::humanTask(),
         [],
     );
 
     $nodeB = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000002'),
-        new NodeType('review'),
+        NodeType::humanTask(),
         [],
     );
 
@@ -63,7 +63,7 @@ it('accepts a valid acyclic workflow graph', function () {
 
     $nodeB = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000002'),
-        new NodeType('review'),
+        NodeType::humanTask(),
         [],
     );
 
@@ -104,25 +104,25 @@ it('accepts a valid acyclic workflow graph', function () {
 it('detects cycles in disconnected graph components', function () {
     $nodeA = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000001'),
-        new NodeType('review'),
+        NodeType::humanTask(),
         [],
     );
 
     $nodeB = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000002'),
-        new NodeType('review'),
+        NodeType::humanTask(),
         [],
     );
 
     $nodeC = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000003'),
-        new NodeType('review'),
+        NodeType::humanTask(),
         [],
     );
 
     $nodeD = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000004'),
-        new NodeType('review'),
+        NodeType::humanTask(),
         [],
     );
 
@@ -177,7 +177,7 @@ it('accepts parallel branches that converge without cycles', function () {
             match ($index) {
                 0 => NodeType::start(),
                 4 => NodeType::end(),
-                default => new NodeType('review'),
+                default => NodeType::humanTask(),
             },
             [],
         ),
@@ -223,7 +223,7 @@ it('accepts parallel branches that converge without cycles', function () {
 it('rejects a node connected to itself', function () {
     $node = new WorkflowNode(
         PublicId::fromString('019a0000-0000-7000-8000-000000000001'),
-        new NodeType('review'),
+        NodeType::humanTask(),
         [],
     );
 
@@ -261,7 +261,7 @@ it('rejects multiple independent acyclic graph components', function () {
         ),
         new WorkflowNode(
             PublicId::fromString('019a0000-0000-7000-8000-000000000003'),
-            new NodeType('review'),
+            NodeType::humanTask(),
             [],
         ),
         new WorkflowNode(
@@ -363,7 +363,7 @@ it('respects transition direction when detecting cycles', function () {
             match ($index) {
                 1 => NodeType::start(),
                 3 => NodeType::end(),
-                default => new NodeType('review'),
+                default => NodeType::humanTask(),
             },
             [],
         );
@@ -407,7 +407,7 @@ it('rejects a cycle spanning multiple nodes', function () {
                 '019a0000-0000-7000-8000-%012d',
                 $index,
             )),
-            new NodeType('review'),
+            NodeType::humanTask(),
             [],
         );
     }
@@ -455,7 +455,7 @@ it('detects a cycle in one branch of a branching graph', function () {
                 '019a0000-0000-7000-8000-%012d',
                 $index,
             )),
-            new NodeType('review'),
+            NodeType::humanTask(),
             [],
         );
     }
@@ -507,7 +507,7 @@ it('accepts a diamond-shaped acyclic workflow graph', function () {
             match ($index) {
                 1 => NodeType::start(),
                 4 => NodeType::end(),
-                default => new NodeType('review'),
+                default => NodeType::humanTask(),
             },
             [],
         );

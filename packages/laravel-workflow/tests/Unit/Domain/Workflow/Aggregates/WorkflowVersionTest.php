@@ -18,7 +18,7 @@ function createTestWorkflowNode(
 ): WorkflowNode {
     return new WorkflowNode(
         PublicId::fromString($id),
-        new NodeType('review'),
+        NodeType::humanTask(),
         $configuration,
     );
 }

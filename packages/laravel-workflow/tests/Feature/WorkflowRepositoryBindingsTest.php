@@ -5,7 +5,7 @@ declare(strict_types=1);
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
-use NavinPrakash\LaravelWorkflow\Application\Services\NodeHandlerRegistry;
+use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowDefinitionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowVersionRepository;
@@ -31,11 +31,11 @@ it('resolves the execution repository from the service container', function (): 
         ->toBeInstanceOf(EloquentExecutionRepository::class);
 });
 
-it('resolves the node handler registry from the service container', function (): void {
-    $registry = app(NodeHandlerRegistry::class);
+it('resolves the action handler registry from the service container', function (): void {
+    $registry = app(ActionHandlerRegistry::class);
 
     expect($registry)
-        ->toBeInstanceOf(NodeHandlerRegistry::class);
+        ->toBeInstanceOf(ActionHandlerRegistry::class);
 });
 
 it('registers repository implementations and handler registry as singletons', function (): void {
@@ -45,6 +45,6 @@ it('registers repository implementations and handler registry as singletons', fu
         ->toBe(app(WorkflowVersionRepository::class))
         ->and(app(ExecutionRepository::class))
         ->toBe(app(ExecutionRepository::class))
-        ->and(app(NodeHandlerRegistry::class))
-        ->toBe(app(NodeHandlerRegistry::class));
+        ->and(app(ActionHandlerRegistry::class))
+        ->toBe(app(ActionHandlerRegistry::class));
 });
