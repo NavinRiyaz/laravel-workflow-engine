@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Application\Services;
 
+use DomainException;
 use InvalidArgumentException;
 use LogicException;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
@@ -29,6 +30,7 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowNode;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\TransitionType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Services\TransitionSelector;
 use Throwable;
 
 final readonly class WorkflowExecutionService
@@ -39,6 +41,7 @@ final readonly class WorkflowExecutionService
         private IdentifierGenerator $identifierGenerator,
         private ActionHandlerRegistry $actionHandlers,
         private Clock $clock,
+        private TransitionSelector $transitionSelector,
     ) {}
 
     /**
@@ -650,16 +653,20 @@ final readonly class WorkflowExecutionService
             ),
         ));
 
-        if (count($outgoing) !== 1) {
+        try {
+            $transition = $this->transitionSelector->select(
+                $outgoing,
+                $state->instance()->executionContext()->data(),
+            );
+        } catch (DomainException $exception) {
+            // No match or an ambiguous match fails the workflow (ADR-067).
             $this->rejectUnsupportedTransition(
                 $state,
                 $token,
-                'The sequential execution engine requires exactly one outgoing transition per non-end node.',
+                $exception->getMessage(),
                 $claimId,
             );
         }
-
-        $transition = $outgoing[0];
 
         if (! in_array(
             $transition->type(),

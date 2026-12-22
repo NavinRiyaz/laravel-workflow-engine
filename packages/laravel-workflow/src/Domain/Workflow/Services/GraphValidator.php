@@ -6,12 +6,15 @@ namespace NavinPrakash\LaravelWorkflow\Domain\Workflow\Services;
 
 use DomainException;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowVersion;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities\WorkflowTransition;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\TransitionType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\GraphValidationResult;
 
 final class GraphValidator
 {
     public function __construct(
         private readonly GraphFingerprint $fingerprinter = new GraphFingerprint,
+        private readonly ConditionEvaluator $conditions = new ConditionEvaluator,
     ) {}
 
     public function validate(WorkflowVersion $version): GraphValidationResult
@@ -75,6 +78,7 @@ final class GraphValidator
         );
 
         $this->validateHumanTaskOutcomes($version);
+        $this->validateRouting($version);
 
         return new GraphValidationResult(
             $version->id(),
@@ -134,6 +138,88 @@ final class GraphValidator
         }
 
         $this->validateReachability($startNodeId, $adjacencyList);
+    }
+
+    /**
+     * Outgoing transitions must route deterministically (ADR-067, ADR-069).
+     */
+    private function validateRouting(WorkflowVersion $version): void
+    {
+        foreach ($version->nodes() as $node) {
+            $outgoing = array_filter(
+                $version->transitions(),
+                fn (WorkflowTransition $transition): bool => $transition->sourceNodeId()->equals($node->id()),
+            );
+
+            foreach ($outgoing as $transition) {
+                if (
+                    array_key_exists('condition', $transition->configuration())
+                    && $transition->condition() === null
+                ) {
+                    throw new DomainException('A workflow condition must be a rule object.');
+                }
+            }
+
+            if ($node->type()->isHumanTask()) {
+                foreach ($outgoing as $transition) {
+                    if ($transition->condition() !== null) {
+                        throw new DomainException(
+                            'Human task transitions route by outcome and cannot have conditions.'
+                        );
+                    }
+                }
+
+                continue;
+            }
+
+            // Parallel and inclusive transitions are designed separately (ADR-061).
+            $routed = array_filter(
+                $outgoing,
+                fn (WorkflowTransition $transition): bool => in_array(
+                    $transition->type(),
+                    [TransitionType::Exclusive, TransitionType::Fallback],
+                    true,
+                ),
+            );
+
+            $conditionalCount = 0;
+            $fallbackCount = 0;
+
+            foreach ($routed as $transition) {
+                $condition = $transition->condition();
+
+                if ($condition === null) {
+                    if ($transition->type() === TransitionType::Fallback) {
+                        $fallbackCount++;
+                    }
+
+                    continue;
+                }
+
+                if ($transition->type() !== TransitionType::Exclusive) {
+                    throw new DomainException('Only exclusive workflow transitions can have conditions.');
+                }
+
+                $this->conditions->assertValid($condition);
+                $conditionalCount++;
+            }
+
+            if ($conditionalCount === 0) {
+                if (count($routed) > 1) {
+                    throw new DomainException(
+                        'A workflow node with several outgoing transitions must route them with conditions.'
+                    );
+                }
+
+                continue;
+            }
+
+            if ($fallbackCount > 1 || $conditionalCount + $fallbackCount !== count($routed)) {
+                throw new DomainException(
+                    'Conditional routing allows only conditional exclusive transitions and at most one fallback transition.'
+                );
+            }
+        }
     }
 
     /**

@@ -476,7 +476,7 @@ it('marks the workflow as failed when a node handler throws an exception', funct
     expect($failedToken)->not->toBeNull();
 });
 
-it('fails safely when a task has multiple outgoing transitions', function (): void {
+it('fails safely when no conditional transition matches', function (): void {
     $definitionId = PublicId::fromString((string) Str::uuid7());
     $versionId = PublicId::fromString((string) Str::uuid7());
 
@@ -510,7 +510,7 @@ it('fails safely when a task has multiple outgoing transitions', function (): vo
         $taskId,
         $approvedEndId,
         TransitionType::Exclusive,
-        [],
+        ['condition' => ['field' => 'decision', 'operator' => 'equals', 'value' => 'approved']],
     ));
 
     $version->addTransition(new WorkflowTransition(
@@ -518,7 +518,7 @@ it('fails safely when a task has multiple outgoing transitions', function (): vo
         $taskId,
         $rejectedEndId,
         TransitionType::Exclusive,
-        [],
+        ['condition' => ['field' => 'decision', 'operator' => 'equals', 'value' => 'rejected']],
     ));
 
     $repository = app(WorkflowVersionRepository::class);
@@ -557,7 +557,7 @@ it('fails safely when a task has multiple outgoing transitions', function (): vo
     expect(fn () => $service->run($initialState->instance()->id()))
         ->toThrow(
             LogicException::class,
-            'The sequential execution engine requires exactly one outgoing transition per non-end node.',
+            'No conditional workflow transition matches and no fallback transition exists.',
         );
 
     $persistedInstance = WorkflowInstanceModel::query()
@@ -1930,3 +1930,102 @@ it('does not recover a workflow waiting at a human task', function (): void {
     expect(fn () => app(WorkflowExecutionService::class)->recover($instanceId))
         ->toThrow(LogicException::class, 'Only a running workflow execution can be recovered.');
 });
+
+/**
+ * Start -> risk assessment action -> high-risk end (condition) or standard end (fallback).
+ *
+ * @return array{versionId: PublicId, highRiskEndId: PublicId, standardEndId: PublicId}
+ */
+function publishConditionalRoutingWorkflow(): array
+{
+    $definitionId = PublicId::fromString((string) Str::uuid7());
+    $versionId = PublicId::fromString((string) Str::uuid7());
+    $startId = PublicId::fromString((string) Str::uuid7());
+    $assessId = PublicId::fromString((string) Str::uuid7());
+    $highRiskEndId = PublicId::fromString((string) Str::uuid7());
+    $standardEndId = PublicId::fromString((string) Str::uuid7());
+
+    WorkflowDefinitionModel::query()->create([
+        'public_id' => $definitionId->toString(),
+        'status' => 'active',
+    ]);
+
+    $version = new WorkflowVersion($versionId, $definitionId);
+
+    $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
+    $version->addNode(new WorkflowNode($assessId, NodeType::action(), ['action' => 'tests.assess_risk']));
+    $version->addNode(new WorkflowNode($highRiskEndId, NodeType::end(), []));
+    $version->addNode(new WorkflowNode($standardEndId, NodeType::end(), []));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $startId,
+        $assessId,
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $assessId,
+        $highRiskEndId,
+        TransitionType::Exclusive,
+        ['condition' => ['field' => 'risk', 'operator' => 'equals', 'value' => 'high']],
+    ));
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString((string) Str::uuid7()),
+        $assessId,
+        $standardEndId,
+        TransitionType::Fallback,
+        [],
+    ));
+
+    $repository = app(WorkflowVersionRepository::class);
+
+    $version = $repository->save($version);
+    $version->publish((new GraphValidator)->validate($version));
+    $repository->save($version);
+
+    // The action writes the risk level into the context that the condition reads.
+    app(ActionHandlerRegistry::class)->register('tests.assess_risk', new class implements ActionHandler
+    {
+        public function handle(ExecutionInput $input): ExecutionResult
+        {
+            $context = $input->context()->data();
+            $cost = $context['project']['cost'] ?? 0;
+
+            return ExecutionResult::completed(
+                contextData: $context + ['risk' => $cost > 5000000 ? 'high' : 'standard'],
+            );
+        }
+    });
+
+    return [
+        'versionId' => $versionId,
+        'highRiskEndId' => $highRiskEndId,
+        'standardEndId' => $standardEndId,
+    ];
+}
+
+it('routes by a condition on context data written by an action', function (int $cost, string $expectedEnd): void {
+    $workflow = publishConditionalRoutingWorkflow();
+    $service = app(WorkflowExecutionService::class);
+
+    $state = $service->start(
+        workflowVersionId: $workflow['versionId'],
+        subjectType: 'application',
+        subjectId: '8001',
+        context: ['project' => ['cost' => $cost]],
+    );
+
+    $state = $service->run($state->instance()->id());
+
+    expect($state->instance()->status())
+        ->toBe(WorkflowInstanceStatus::Completed)
+        ->and($state->nodeExecutions()[2]->workflowNodeId()->equals($workflow[$expectedEnd]))
+        ->toBeTrue();
+})->with([
+    'high cost follows the condition' => [6000000, 'highRiskEndId'],
+    'low cost follows the fallback' => [100000, 'standardEndId'],
+]);

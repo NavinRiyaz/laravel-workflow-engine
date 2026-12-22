@@ -134,3 +134,22 @@ it('returns the configured human-task outcome', function (array $configuration, 
     'empty string' => [['outcome' => ''], null],
     'not a string' => [['outcome' => 1], null],
 ]);
+
+it('returns the configured condition rule', function (array $configuration, ?array $expected): void {
+    $transition = new WorkflowTransition(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000211'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000212'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000213'),
+        TransitionType::Exclusive,
+        $configuration,
+    );
+
+    expect($transition->condition())->toBe($expected);
+})->with([
+    'configured' => [
+        ['condition' => ['field' => 'category', 'operator' => 'exists']],
+        ['field' => 'category', 'operator' => 'exists'],
+    ],
+    'missing' => [[], null],
+    'not a rule' => [['condition' => 'approved'], null],
+]);

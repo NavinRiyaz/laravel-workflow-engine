@@ -891,6 +891,56 @@ This decision does not cover reviewer assignment, authorization, multiple
 reviewers or approval strategies (ADR-021, ADR-022), or return for
 clarification (ADR-063). Those are designed separately.
 
+### ADR-069 — Condition language v1
+
+**Status:** Accepted
+
+Conditional transitions use a small declarative JSON rule language,
+resolving open item 8 of §12 for its first version (ADR-015, ADR-067).
+
+A transition stores its rule in its configuration under `condition`:
+
+```json
+{ "condition": { "all": [
+    { "field": "applicant.category", "operator": "equals", "value": "industrial" },
+    { "field": "project.cost", "operator": "greater_than", "value": 5000000 }
+] } }
+```
+
+The following rules apply:
+
+1. A rule is either a comparison `{ "field", "operator", "value" }` or a group:
+   `{ "all": [rules] }`, `{ "any": [rules] }` or `{ "not": rule }`.
+2. A field is a dot path into the workflow instance's execution context data.
+   Rules cannot read objects, call methods or access host models. The
+   execution context is the configured snapshot the host stores (ADR-038).
+3. Initial operators: `equals`, `not_equals`, `greater_than`,
+   `greater_than_or_equal`, `less_than`, `less_than_or_equal`, `in`, `not_in`
+   and `exists`.
+4. Comparisons are strict: no type juggling, and ordering operators compare
+   numbers only. A missing field makes a comparison false, except `exists`.
+5. A rule may nest at most 5 levels and contain at most 50 comparisons.
+   Publication rejects invalid or oversized rules.
+6. Operators are defined in one place in the engine. New operators are added
+   through a new decision and code; workflow JSON or configuration cannot
+   define operators. Existing operators are never changed or removed, so a
+   published rule keeps its meaning (ADR-018).
+
+Routing for start and action nodes (ADR-067):
+
+1. A node has either exactly one transition without a condition, or one or
+   more exclusive transitions that each have a condition plus at most one
+   fallback transition without a condition.
+2. Exactly one matching condition selects its transition. No match selects
+   the fallback. No match without a fallback, or more than one match, fails
+   the workflow with a routing error.
+3. Human-task transitions route by outcome (ADR-068) and cannot have
+   conditions.
+
+Recording evaluated conditions in execution history (ADR-067) is delivered
+with the history model. Registered PHP condition handlers (ADR-015) are
+deferred until a use case requires them.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:
@@ -902,7 +952,8 @@ The following details remain open and must be finalized before the relevant impl
 5. Exact workflow schema format and schema versioning policy.
 6. Exact migration mapping and rollback contracts.
 7. Exact default retention periods and archival policies.
-8. Expression-language implementation and supported operators/functions.
+8. Expression-language implementation and supported operators/functions
+   (first version decided in ADR-069).
 9. Exact resubmission fallback and assignee-availability resolution contracts.
 10. Multi-tenancy architecture, if required in a future release.
 

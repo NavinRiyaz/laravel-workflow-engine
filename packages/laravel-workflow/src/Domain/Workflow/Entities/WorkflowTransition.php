@@ -62,4 +62,16 @@ final readonly class WorkflowTransition
 
         return is_string($outcome) && $outcome !== '' ? $outcome : null;
     }
+
+    /**
+     * The condition rule that selects this transition (ADR-069), if any.
+     *
+     * @return array<array-key, mixed>|null
+     */
+    public function condition(): ?array
+    {
+        $condition = $this->configuration()['condition'] ?? null;
+
+        return is_array($condition) ? $condition : null;
+    }
 }

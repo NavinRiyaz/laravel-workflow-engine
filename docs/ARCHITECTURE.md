@@ -487,6 +487,9 @@ Security requirements:
 - Versioned rule language.
 - Backend-authoritative evaluation.
 
+The first version of the rule language, its operators and its routing rules
+are defined in ADR-069.
+
 ## 11. Assignment and approval architecture
 
 ### 11.1 Assignment targets

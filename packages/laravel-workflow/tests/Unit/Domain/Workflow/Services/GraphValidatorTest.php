@@ -203,7 +203,7 @@ it('accepts parallel branches that converge without cycles', function () {
             )),
             $source->id(),
             $target->id(),
-            TransitionType::Exclusive,
+            $index < 2 ? TransitionType::Parallel : TransitionType::Exclusive,
             [],
         );
     }
@@ -318,7 +318,7 @@ it('accepts multiple transitions between the same nodes', function () {
         $nodeA->id(),
         $nodeB->id(),
         TransitionType::Exclusive,
-        ['condition' => 'approved'],
+        ['condition' => ['field' => 'status', 'operator' => 'equals', 'value' => 'approved']],
     );
 
     $transitionTwo = new WorkflowTransition(
@@ -326,7 +326,7 @@ it('accepts multiple transitions between the same nodes', function () {
         $nodeA->id(),
         $nodeB->id(),
         TransitionType::Exclusive,
-        ['condition' => 'verified'],
+        ['condition' => ['field' => 'status', 'operator' => 'equals', 'value' => 'verified']],
     );
 
     $version = WorkflowVersion::reconstitute(
@@ -530,8 +530,10 @@ it('accepts a diamond-shaped acyclic workflow graph', function () {
             )),
             $nodes[$source]->id(),
             $nodes[$target]->id(),
-            TransitionType::Exclusive,
-            [],
+            $index === 1 ? TransitionType::Fallback : TransitionType::Exclusive,
+            $index === 0
+                ? ['condition' => ['field' => 'route', 'operator' => 'equals', 'value' => 'left']]
+                : [],
         );
     }
 
@@ -671,3 +673,111 @@ it('rejects human task transitions that do not match its outcomes', function (ar
     'unknown outcome' => [['approved', 'escalated']],
     'two transitions for one outcome' => [['approved', 'approved', 'rejected']],
 ]);
+
+/**
+ * Start -> action node -> one end node per routed transition.
+ *
+ * @param  list<array{0: TransitionType, 1: array<string, mixed>}>  $routes
+ */
+function createRoutingVersion(array $routes, ?NodeType $routingNodeType = null): WorkflowVersion
+{
+    $version = new WorkflowVersion(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000300'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000301'),
+    );
+
+    $routingNodeType ??= NodeType::action();
+
+    $start = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000310'), NodeType::start(), []);
+    $router = new WorkflowNode(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000311'),
+        $routingNodeType,
+        $routingNodeType->isAction() ? ['action' => 'tests.route'] : ['outcomes' => ['approved']],
+    );
+
+    $version->addNode($start);
+    $version->addNode($router);
+
+    $version->addTransition(new WorkflowTransition(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000320'),
+        $start->id(),
+        $router->id(),
+        TransitionType::Exclusive,
+        [],
+    ));
+
+    foreach ($routes as $index => [$type, $configuration]) {
+        $end = new WorkflowNode(
+            PublicId::fromString(sprintf('019a0000-0000-7000-8000-%012d', 330 + $index)),
+            NodeType::end(),
+            [],
+        );
+
+        $version->addNode($end);
+
+        $version->addTransition(new WorkflowTransition(
+            PublicId::fromString(sprintf('019a0000-0000-7000-8000-%012d', 340 + $index)),
+            $router->id(),
+            $end->id(),
+            $type,
+            $configuration,
+        ));
+    }
+
+    return $version;
+}
+
+function routingCondition(string $category): array
+{
+    return ['condition' => ['field' => 'category', 'operator' => 'equals', 'value' => $category]];
+}
+
+it('accepts conditional transitions with one fallback', function (): void {
+    $version = createRoutingVersion([
+        [TransitionType::Exclusive, routingCondition('industrial')],
+        [TransitionType::Exclusive, routingCondition('commercial')],
+        [TransitionType::Fallback, []],
+    ]);
+
+    expect((new GraphValidator)->validate($version))->toBeInstanceOf(GraphValidationResult::class);
+});
+
+it('rejects routing that is not deterministic', function (array $routes, string $message): void {
+    expect(fn () => (new GraphValidator)->validate(createRoutingVersion($routes)))
+        ->toThrow(DomainException::class, $message);
+})->with([
+    'two transitions without conditions' => [
+        [[TransitionType::Exclusive, []], [TransitionType::Exclusive, []]],
+        'A workflow node with several outgoing transitions must route them with conditions.',
+    ],
+    'two fallbacks' => [
+        [[TransitionType::Exclusive, routingCondition('industrial')], [TransitionType::Fallback, []], [TransitionType::Fallback, []]],
+        'Conditional routing allows only conditional exclusive transitions and at most one fallback transition.',
+    ],
+    'conditional mixed with unconditional' => [
+        [[TransitionType::Exclusive, routingCondition('industrial')], [TransitionType::Exclusive, []]],
+        'Conditional routing allows only conditional exclusive transitions and at most one fallback transition.',
+    ],
+    'condition on a fallback' => [
+        [[TransitionType::Exclusive, routingCondition('industrial')], [TransitionType::Fallback, routingCondition('commercial')]],
+        'Only exclusive workflow transitions can have conditions.',
+    ],
+    'condition that is not a rule' => [
+        [[TransitionType::Exclusive, ['condition' => 'approved']]],
+        'A workflow condition must be a rule object.',
+    ],
+    'invalid rule' => [
+        [[TransitionType::Exclusive, ['condition' => ['field' => 'category', 'operator' => 'like', 'value' => 'a']]]],
+        'A workflow condition uses an unsupported operator.',
+    ],
+]);
+
+it('rejects conditions on human task transitions', function (): void {
+    $version = createRoutingVersion(
+        [[TransitionType::Exclusive, ['outcome' => 'approved'] + routingCondition('industrial')]],
+        NodeType::humanTask(),
+    );
+
+    expect(fn () => (new GraphValidator)->validate($version))
+        ->toThrow(DomainException::class, 'Human task transitions route by outcome and cannot have conditions.');
+});
