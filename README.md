@@ -369,6 +369,12 @@ Gate::define('workflow.publish', fn ($user) => $user->is_admin);
 | `PUT` | `/versions/{id}/graph` | edit | Save a draft: `{"revision", "nodes", "transitions"}` |
 | `POST` | `/versions/{id}/validate` | edit | Check a draft without publishing it |
 | `POST` | `/versions/{id}/publish` | publish | Publish a draft |
+| `GET` | `/versions/{id}/layout` | view | Where the designer draws the nodes |
+| `PUT` | `/versions/{id}/layout` | edit | Save node positions: `{"nodes": {"<node id>": {"x", "y"}}, "viewport": {"x", "y", "zoom"}}` |
+
+Layouts are kept apart from the graph. Saving one never creates a version
+or changes its revision, works on published versions too, and a new draft
+starts with the previous version's layout.
 
 A saved graph uses the same shape the API returns:
 
@@ -442,7 +448,7 @@ generated one):
 | `workflow_not_found`, `workflow_version_not_found`, `workflow_instance_not_found`, `not_found` | 404 |
 | `workflow_key_taken`, `workflow_retired`, `draft_already_exists`, `workflow_version_not_draft`, `workflow_version_conflict` | 409 |
 | `no_published_version`, `task_not_waiting`, `workflow_not_returned`, `loop_limit_reached`, `workflow_instance_conflict`, `workflow_finished` | 409 |
-| `invalid_workflow_graph`, `unknown_action`, `invalid_outcome`, `validation_failed` (with `errors`) | 422 |
+| `invalid_workflow_graph`, `unknown_action`, `invalid_outcome`, `invalid_layout`, `validation_failed` (with `errors`) | 422 |
 
 To serve the API from your own controllers instead, set `routes.enabled`
 to `false` and call the use cases in `Application\UseCases` directly.

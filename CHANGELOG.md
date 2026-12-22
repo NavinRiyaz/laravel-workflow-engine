@@ -15,6 +15,10 @@ may contain breaking changes.
 - `StartWorkflow` use case, which starts a workflow by key on its latest
   published version.
 - `WorkflowInstanceReader` contract for reading instances and history.
+- Editor layout storage (ADR-079): `GET` and `PUT /versions/{id}/layout`
+  save node positions and the viewport apart from the graph, on any
+  version, and new drafts copy the previous layout. Adds the
+  `workflow_version_layouts` table.
 
 ### Changed
 

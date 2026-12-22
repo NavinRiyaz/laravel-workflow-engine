@@ -9,9 +9,12 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
+use NavinPrakash\LaravelWorkflow\Application\DTOs\WorkflowLayout;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionNotFound;
+use NavinPrakash\LaravelWorkflow\Application\UseCases\GetWorkflowLayout;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\PublishWorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\SaveDraftGraph;
+use NavinPrakash\LaravelWorkflow\Application\UseCases\SaveWorkflowLayout;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\ValidateWorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Http\Resources\VersionResource;
@@ -68,6 +71,33 @@ final readonly class VersionController
         $publish->execute($versionId);
 
         return $this->versionResponse($versionId);
+    }
+
+    public function layout(string $version, GetWorkflowLayout $getLayout): JsonResponse
+    {
+        $this->gate->authorize('workflow.view');
+
+        return $this->layoutResponse($getLayout->execute($this->versionId($version)));
+    }
+
+    public function saveLayout(Request $request, string $version, SaveWorkflowLayout $saveLayout): JsonResponse
+    {
+        $this->gate->authorize('workflow.edit');
+
+        $input = $request->validate([
+            'nodes' => ['present', 'array'],
+            'viewport' => ['required', 'array'],
+        ]);
+
+        return $this->layoutResponse($saveLayout->execute($this->versionId($version), $input));
+    }
+
+    private function layoutResponse(WorkflowLayout $layout): JsonResponse
+    {
+        $data = $layout->toArray();
+
+        // An object even when empty, so clients never receive [].
+        return new JsonResponse(['data' => ['nodes' => (object) $data['nodes'], 'viewport' => $data['viewport']]]);
     }
 
     private function versionResponse(PublicId $versionId): JsonResponse

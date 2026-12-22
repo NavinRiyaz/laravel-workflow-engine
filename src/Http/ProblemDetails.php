@@ -14,6 +14,7 @@ use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyExce
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidWorkflowGraph;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidWorkflowLayout;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\NoPublishedVersion;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\NotAssignedToTask;
@@ -62,6 +63,7 @@ final class ProblemDetails
         ExecutionConcurrencyException::class => [409, 'workflow_instance_conflict'],
         WorkflowFinished::class => [409, 'workflow_finished'],
         InvalidHumanTaskOutcome::class => [422, 'invalid_outcome'],
+        InvalidWorkflowLayout::class => [422, 'invalid_layout'],
     ];
 
     public static function render(Throwable $exception, Request $request): ?JsonResponse

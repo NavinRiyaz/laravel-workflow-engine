@@ -1197,6 +1197,24 @@ Extends the REST API of ADR-077 to running workflows.
 6. Conditions the API can reach are reported with specific exceptions,
    which keep their former base classes for existing callers.
 
+### ADR-079 — Editor layout storage
+
+**Status:** Accepted
+
+Implements ADR-047 for the visual designer.
+
+1. Each workflow version has at most one layout: node positions keyed by
+   node ID, and the canvas viewport. It is stored apart from the graph.
+2. Saving a layout never creates a version or changes the version
+   revision, and it is allowed on published and retired versions, because
+   positions are not business rules.
+3. A saved layout may only name nodes of its version. Reading a layout
+   leaves out positions of nodes the graph no longer has.
+4. A new draft copies the previous version's layout, matched to the new
+   node IDs.
+5. The last saved layout wins; layouts are not revision-checked.
+6. Nodes without a saved position are placed by the editor.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

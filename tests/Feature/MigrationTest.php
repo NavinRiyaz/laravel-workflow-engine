@@ -102,10 +102,11 @@ it('drops all workflow tables in the correct order during rollback', function ()
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 11,
+        '--step' => 12,
     ]);
 
-    expect(Schema::hasTable('workflow_task_assignments'))->toBeFalse()
+    expect(Schema::hasTable('workflow_version_layouts'))->toBeFalse()
+        ->and(Schema::hasTable('workflow_task_assignments'))->toBeFalse()
         ->and(Schema::hasTable('workflow_outbox'))->toBeFalse()
         ->and(Schema::hasTable('workflow_history'))->toBeFalse()
         ->and(Schema::hasTable('workflow_transitions'))->toBeFalse()
@@ -317,10 +318,11 @@ it('drops custom-prefixed workflow tables during rollback', function (): void {
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 11,
+        '--step' => 12,
     ]);
 
-    expect(Schema::hasTable('iam_task_assignments'))->toBeFalse()
+    expect(Schema::hasTable('iam_version_layouts'))->toBeFalse()
+        ->and(Schema::hasTable('iam_task_assignments'))->toBeFalse()
         ->and(Schema::hasTable('iam_outbox'))->toBeFalse()
         ->and(Schema::hasTable('iam_history'))->toBeFalse()
         ->and(Schema::hasTable('iam_transitions'))->toBeFalse()
@@ -377,7 +379,8 @@ it('creates the task assignments table with expected columns', function (): void
 
 it('gives existing workflows a key, a name and numbered versions', function (): void {
     Artisan::call('migrate:fresh', ['--force' => true]);
-    Artisan::call('migrate:rollback', ['--force' => true, '--step' => 1]);
+    // Roll back to just before the key and number migration.
+    Artisan::call('migrate:rollback', ['--force' => true, '--step' => 2]);
 
     $first = DB::table('workflow_definitions')->insertGetId(['public_id' => (string) Str::uuid7(), 'status' => 'active']);
     $second = DB::table('workflow_definitions')->insertGetId(['public_id' => (string) Str::uuid7(), 'status' => 'active']);
@@ -411,4 +414,20 @@ it('gives existing workflows a key, a name and numbered versions', function (): 
             'name' => 'Copy',
             'key' => "workflow_{$first}",
         ]))->toThrow(QueryException::class);
+});
+
+it('creates the version layouts table with one layout per version', function (): void {
+    Artisan::call('migrate:fresh', ['--force' => true]);
+
+    expect(Schema::hasColumns('workflow_version_layouts', ['id', 'workflow_version_id', 'layout', 'created_at', 'updated_at']))
+        ->toBeTrue();
+
+    $definitionId = DB::table('workflow_definitions')->insertGetId(['public_id' => (string) Str::uuid7(), 'key' => 'layouts', 'name' => 'Layouts', 'status' => 'active']);
+    $versionId = DB::table('workflow_versions')->insertGetId(['public_id' => (string) Str::uuid7(), 'workflow_definition_id' => $definitionId, 'number' => 1, 'status' => 'draft']);
+    DB::table('workflow_version_layouts')->insert(['workflow_version_id' => $versionId, 'layout' => '{}']);
+
+    expect(fn () => DB::table('workflow_version_layouts')->insert(['workflow_version_id' => $versionId, 'layout' => '{}']))
+        ->toThrow(QueryException::class)
+        ->and(fn () => DB::table('workflow_versions')->where('id', $versionId)->delete())
+        ->toThrow(QueryException::class);
 });

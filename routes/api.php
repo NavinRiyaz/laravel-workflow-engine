@@ -20,6 +20,8 @@ Route::get('versions/{version}', [VersionController::class, 'show'])->name('vers
 Route::put('versions/{version}/graph', [VersionController::class, 'saveGraph'])->name('versions.graph');
 Route::post('versions/{version}/validate', [VersionController::class, 'validate'])->name('versions.validate');
 Route::post('versions/{version}/publish', [VersionController::class, 'publish'])->name('versions.publish');
+Route::get('versions/{version}/layout', [VersionController::class, 'layout'])->name('versions.layout');
+Route::put('versions/{version}/layout', [VersionController::class, 'saveLayout'])->name('versions.layout.save');
 
 // Runtime API (ADR-078).
 

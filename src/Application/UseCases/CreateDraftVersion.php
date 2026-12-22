@@ -6,6 +6,7 @@ namespace NavinPrakash\LaravelWorkflow\Application\UseCases;
 
 use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowLayoutRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\DraftVersionAlreadyExists;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowDefinitionNotFound;
@@ -26,6 +27,7 @@ final readonly class CreateDraftVersion
         private WorkflowDefinitionRepository $workflowDefinitions,
         private WorkflowVersionRepository $workflowVersions,
         private IdentifierGenerator $identifiers,
+        private WorkflowLayoutRepository $layouts,
     ) {}
 
     /**
@@ -43,14 +45,27 @@ final readonly class CreateDraftVersion
         $draft = new WorkflowVersion($this->identifiers->generate(), $definition->id());
         $latest = $this->workflowVersions->findLatestForDefinition($definition->id());
 
-        if ($latest !== null) {
-            $this->copyGraph($latest, $draft);
+        if ($latest === null) {
+            return $this->workflowVersions->save($draft);
         }
 
-        return $this->workflowVersions->save($draft);
+        $newNodeIds = $this->copyGraph($latest, $draft);
+        $saved = $this->workflowVersions->save($draft);
+
+        // The designer keeps drawing the copy where the original was (ADR-079).
+        $layout = $this->layouts->find($latest->id());
+
+        if ($layout !== null) {
+            $this->layouts->save($saved->id(), $layout->withNodeIds($newNodeIds));
+        }
+
+        return $saved;
     }
 
-    private function copyGraph(WorkflowVersion $source, WorkflowVersion $draft): void
+    /**
+     * @return array<string, string> Old node ID => new node ID.
+     */
+    private function copyGraph(WorkflowVersion $source, WorkflowVersion $draft): array
     {
         /** @var array<string, PublicId> $newNodeIds */
         $newNodeIds = [];
@@ -78,5 +93,7 @@ final readonly class CreateDraftVersion
         }
 
         $draft->replaceGraph($nodes, $transitions);
+
+        return array_map(fn (PublicId $id): string => $id->toString(), $newNodeIds);
     }
 }
