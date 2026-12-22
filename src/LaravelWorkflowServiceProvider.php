@@ -15,6 +15,7 @@ use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\TaskInbox;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowCatalog;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowInstanceReader;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Http\Middleware\AssignCorrelationId;
@@ -26,6 +27,7 @@ use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentExecutionRe
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentTaskInbox;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowCatalog;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowDefinitionRepository;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowInstanceReader;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentWorkflowVersionRepository;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Time\SystemClock;
 
@@ -73,6 +75,11 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
         $this->app->singleton(
             WorkflowCatalog::class,
             EloquentWorkflowCatalog::class,
+        );
+
+        $this->app->singleton(
+            WorkflowInstanceReader::class,
+            EloquentWorkflowInstanceReader::class,
         );
 
         // Hosts bind their own resolver for roles and teams (ADR-074).

@@ -10,10 +10,19 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ActionHandlerNotFound;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\DraftVersionAlreadyExists;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyException;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidWorkflowGraph;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\NoPublishedVersion;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\NotAssignedToTask;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowDefinitionNotFound;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowDefinitionRetired;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowExecutionNotFound;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowFinished;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowKeyAlreadyExists;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowNotReturned;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionConcurrencyException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionNotDraft;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowVersionNotFound;
@@ -44,6 +53,15 @@ final class ProblemDetails
         WorkflowVersionConcurrencyException::class => [409, 'workflow_version_conflict'],
         InvalidWorkflowGraph::class => [422, 'invalid_workflow_graph'],
         ActionHandlerNotFound::class => [422, 'unknown_action'],
+        NotAssignedToTask::class => [403, 'not_assigned'],
+        WorkflowExecutionNotFound::class => [404, 'workflow_instance_not_found'],
+        NoPublishedVersion::class => [409, 'no_published_version'],
+        HumanTaskNotWaiting::class => [409, 'task_not_waiting'],
+        WorkflowNotReturned::class => [409, 'workflow_not_returned'],
+        LoopLimitReached::class => [409, 'loop_limit_reached'],
+        ExecutionConcurrencyException::class => [409, 'workflow_instance_conflict'],
+        WorkflowFinished::class => [409, 'workflow_finished'],
+        InvalidHumanTaskOutcome::class => [422, 'invalid_outcome'],
     ];
 
     public static function render(Throwable $exception, Request $request): ?JsonResponse

@@ -1170,6 +1170,33 @@ contract (ADR-043, ADR-044) for building and publishing workflows.
    identifier as a string, the same value the default `user` assignee
    target uses (ADR-074).
 
+### ADR-078 — Runtime API
+
+**Status:** Accepted
+
+Extends the REST API of ADR-077 to running workflows.
+
+1. Starting a workflow by key uses the definition's published version with
+   the highest number. Drafts and retired versions are never started. The
+   instance stays pinned to that version.
+2. A start request runs the workflow until it waits or ends, in the same
+   request, as completing and resubmitting a task already do. A queued
+   runner is future work.
+3. Runtime routes check host-defined Gates that receive the business
+   record as a `WorkflowSubject` (its type and ID), so hosts authorize by
+   record. An object is passed rather than strings, so Laravel never
+   mistakes a record type such as a model class for a policy:
+   `workflow.start` (which also receives the workflow key),
+   `workflow.inspect` (an instance and its history), `workflow.decide`
+   (complete and return), `workflow.resubmit` and `workflow.cancel`.
+   Undefined gates deny access.
+4. Deciding requires both the host gate and the engine's own check that
+   the actor is assigned to the task (ADR-074).
+5. The task inbox lists only the authenticated actor's own tasks and needs
+   no gate.
+6. Conditions the API can reach are reported with specific exceptions,
+   which keep their former base classes for existing callers.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

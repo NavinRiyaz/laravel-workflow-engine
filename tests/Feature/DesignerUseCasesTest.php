@@ -20,7 +20,6 @@ use NavinPrakash\LaravelWorkflow\Application\UseCases\CreateWorkflowDefinition;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\PublishWorkflowVersion;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\SaveDraftGraph;
 use NavinPrakash\LaravelWorkflow\Application\UseCases\ValidateWorkflowVersion;
-use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Aggregates\WorkflowDefinition;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowDefinitionStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
@@ -28,20 +27,6 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\WorkflowVersionStatus;
 beforeEach(function (): void {
     Artisan::call('migrate:fresh', ['--force' => true]);
 });
-
-/**
- * Create a workflow and publish a first version with the designer graph.
- */
-function publishFirstVersion(string $key): PublicId
-{
-    app(CreateWorkflowDefinition::class)->execute($key, 'Licence application');
-
-    $draft = app(CreateDraftVersion::class)->execute($key);
-    app(SaveDraftGraph::class)->execute($draft->id(), 0, designerGraph());
-    app(PublishWorkflowVersion::class)->execute($draft->id());
-
-    return $draft->id();
-}
 
 it('creates a workflow with a unique key', function (): void {
     $created = app(CreateWorkflowDefinition::class)->execute('licence_application', 'Licence application');

@@ -22,6 +22,8 @@ use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\NotAssignedToTask;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowExecutionNotFound;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowFinished;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowNotReturned;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Aggregates\WorkflowInstance;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\ExecutionToken;
@@ -165,6 +167,10 @@ final readonly class WorkflowExecutionService
             // Cancellation is idempotent.
             if ($instance->status() === WorkflowInstanceStatus::Cancelled) {
                 return $state;
+            }
+
+            if (in_array($instance->status(), [WorkflowInstanceStatus::Completed, WorkflowInstanceStatus::Failed], true)) {
+                throw WorkflowFinished::withId($instanceId->toString(), $instance->status()->value);
             }
 
             // The domain aggregate validates the current status,
@@ -1163,9 +1169,7 @@ final readonly class WorkflowExecutionService
     private function findExecution(PublicId $id): ExecutionState
     {
         return $this->executionRepository->findById($id)
-            ?? throw new LogicException(
-                'The requested workflow execution does not exist.',
-            );
+            ?? throw WorkflowExecutionNotFound::withId($id->toString());
     }
 
     private function findWorkflowVersion(

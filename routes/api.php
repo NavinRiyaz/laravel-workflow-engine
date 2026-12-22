@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use NavinPrakash\LaravelWorkflow\Http\Controllers\InstanceController;
+use NavinPrakash\LaravelWorkflow\Http\Controllers\TaskController;
 use NavinPrakash\LaravelWorkflow\Http\Controllers\VersionController;
 use NavinPrakash\LaravelWorkflow\Http\Controllers\WorkflowController;
 
@@ -18,3 +20,16 @@ Route::get('versions/{version}', [VersionController::class, 'show'])->name('vers
 Route::put('versions/{version}/graph', [VersionController::class, 'saveGraph'])->name('versions.graph');
 Route::post('versions/{version}/validate', [VersionController::class, 'validate'])->name('versions.validate');
 Route::post('versions/{version}/publish', [VersionController::class, 'publish'])->name('versions.publish');
+
+// Runtime API (ADR-078).
+
+Route::get('tasks', [TaskController::class, 'index'])->name('tasks.index');
+
+Route::post('workflows/{key}/instances', [InstanceController::class, 'start'])->name('instances.start');
+Route::get('instances', [InstanceController::class, 'index'])->name('instances.index');
+Route::get('instances/{instance}', [InstanceController::class, 'show'])->name('instances.show');
+Route::get('instances/{instance}/history', [InstanceController::class, 'history'])->name('instances.history');
+Route::post('instances/{instance}/complete', [InstanceController::class, 'complete'])->name('instances.complete');
+Route::post('instances/{instance}/return', [InstanceController::class, 'returnTask'])->name('instances.return');
+Route::post('instances/{instance}/resubmit', [InstanceController::class, 'resubmit'])->name('instances.resubmit');
+Route::post('instances/{instance}/cancel', [InstanceController::class, 'cancel'])->name('instances.cancel');

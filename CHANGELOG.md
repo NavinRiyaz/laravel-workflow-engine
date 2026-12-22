@@ -9,6 +9,24 @@ may contain breaking changes.
 
 ### Added
 
+- Runtime REST API (ADR-078): start a workflow for a record, list your own
+  tasks, complete, return, resubmit and cancel, and read an instance and
+  its history. Runtime gates receive the record as a `WorkflowSubject`.
+- `StartWorkflow` use case, which starts a workflow by key on its latest
+  published version.
+- `WorkflowInstanceReader` contract for reading instances and history.
+
+### Changed
+
+- A missing workflow instance throws `WorkflowExecutionNotFound`, and
+  cancelling a completed or failed workflow throws `WorkflowFinished`.
+  Both keep their former base classes (`LogicException` and
+  `DomainException`).
+
+## [0.3.0] - 2026-12-22
+
+### Added
+
 - REST API for building and publishing workflows: list and create
   workflows, create drafts, save a draft graph, validate and publish
   (ADR-077). Routes are configurable, every route checks a host-defined
@@ -75,6 +93,7 @@ First alpha release of the core engine.
 - Continuous integration on SQLite (Laravel 12 and 13), PostgreSQL 18 and
   MySQL 8.4.
 
-[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/releases/tag/v0.1.0

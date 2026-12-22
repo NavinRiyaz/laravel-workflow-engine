@@ -347,7 +347,7 @@ its lease expires to retry it, up to `execution.max_attempts` times.
 ## REST API
 
 The package registers a REST API for building and publishing workflows, the
-backend of a visual designer. Every route requires the configured middleware
+backend of a visual designer, and for running them. Every route requires the configured middleware
 (by default a logged-in user) **and** a Gate you define. Gates you do not
 define deny access, so nothing is open until you allow it:
 
@@ -388,6 +388,38 @@ Node and transition IDs are UUIDv7 values the client creates. Send the
 `revision` you last read: if someone saved in between, you get a conflict
 instead of overwriting their work.
 
+### Running workflows
+
+Runtime routes let users start workflows for a record, work their tasks
+and read the history. Their gates receive the business record as a
+`WorkflowSubject`, so you authorize by record:
+
+```php
+use NavinPrakash\LaravelWorkflow\Application\DTOs\WorkflowSubject;
+
+Gate::define('workflow.start', fn ($user, WorkflowSubject $subject, string $workflowKey) => $user->can('update', Application::find($subject->id)));
+Gate::define('workflow.inspect', fn ($user, WorkflowSubject $subject) => $user->can('view', Application::find($subject->id)));
+Gate::define('workflow.decide', fn ($user, WorkflowSubject $subject) => $user->is_officer);
+Gate::define('workflow.resubmit', fn ($user, WorkflowSubject $subject) => Application::find($subject->id)?->owner_id === $user->id);
+Gate::define('workflow.cancel', fn ($user, WorkflowSubject $subject) => $user->is_admin);
+```
+
+| Method | Route (after `api/workflow/v1`) | Gate | Purpose |
+|---|---|---|---|
+| `GET` | `/tasks?limit=&after=` | none | Your own waiting tasks |
+| `POST` | `/workflows/{key}/instances` | start | Start for a record: `{"subject_type", "subject_id", "context"}` |
+| `GET` | `/instances?subject_type=&subject_id=` | inspect | The workflows of one record, newest first |
+| `GET` | `/instances/{id}` | inspect | Status and the waiting task with its outcomes |
+| `GET` | `/instances/{id}/history` | inspect | The audit trail, oldest first |
+| `POST` | `/instances/{id}/complete` | decide | `{"outcome"}` |
+| `POST` | `/instances/{id}/return` | decide | `{"reason"}` |
+| `POST` | `/instances/{id}/resubmit` | resubmit | Send a returned task back |
+| `POST` | `/instances/{id}/cancel` | cancel | `{"reason"}` |
+
+Starting uses the workflow's latest published version and runs it until
+it waits or ends, within the request. Deciding also requires that the user
+is assigned to the task; the actor is the logged-in user's ID.
+
 Errors are [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457)
 with a stable `code` and a `correlation_id` (your `X-Request-Id` header, or a
 generated one):
@@ -406,10 +438,11 @@ generated one):
 | Code | Status |
 |---|---|
 | `unauthenticated` | 401 |
-| `forbidden` | 403 |
-| `workflow_not_found`, `workflow_version_not_found`, `not_found` | 404 |
+| `forbidden`, `not_assigned` | 403 |
+| `workflow_not_found`, `workflow_version_not_found`, `workflow_instance_not_found`, `not_found` | 404 |
 | `workflow_key_taken`, `workflow_retired`, `draft_already_exists`, `workflow_version_not_draft`, `workflow_version_conflict` | 409 |
-| `invalid_workflow_graph`, `unknown_action`, `validation_failed` (with `errors`) | 422 |
+| `no_published_version`, `task_not_waiting`, `workflow_not_returned`, `loop_limit_reached`, `workflow_instance_conflict`, `workflow_finished` | 409 |
+| `invalid_workflow_graph`, `unknown_action`, `invalid_outcome`, `validation_failed` (with `errors`) | 422 |
 
 To serve the API from your own controllers instead, set `routes.enabled`
 to `false` and call the use cases in `Application\UseCases` directly.

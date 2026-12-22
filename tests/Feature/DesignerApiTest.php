@@ -5,11 +5,8 @@ declare(strict_types=1);
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use NavinPrakash\LaravelWorkflow\LaravelWorkflowServiceProvider;
-
-const API = '/api/workflow/v1';
 
 beforeEach(function (): void {
     Artisan::call('migrate:fresh', ['--force' => true]);
@@ -18,13 +15,6 @@ beforeEach(function (): void {
     $user->forceFill(['id' => 42]);
     $this->user = $user;
 });
-
-function allowWorkflowAbilities(string ...$abilities): void
-{
-    foreach ($abilities as $ability) {
-        Gate::define($ability, fn (): bool => true);
-    }
-}
 
 it('builds, validates and publishes a workflow through the API', function (): void {
     allowWorkflowAbilities('workflow.view', 'workflow.edit', 'workflow.publish');
