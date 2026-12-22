@@ -14,6 +14,7 @@ import {
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, createApiClient, type ApiClient } from './api/client';
+import { errorMessage } from './api/errorMessage';
 import { flowEdge, flowNode, fromFlow, layoutOf, toFlow, type EdgeData, type NodeData } from './canvas/toFlow';
 import { PropertiesPanel } from './editor/PropertiesPanel';
 import { Toolbar } from './editor/Toolbar';
@@ -312,12 +313,4 @@ function Editor({ client, initialVersion, layout, onReload }: EditorProps) {
       </div>
     </div>
   );
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.problem.detail;
-  }
-
-  return 'The request failed. Check your connection and try again.';
 }

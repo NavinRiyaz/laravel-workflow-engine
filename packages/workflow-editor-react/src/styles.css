@@ -138,3 +138,88 @@
 .wfe-danger {
   color: #b91c1c;
 }
+
+.wfe-designer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+
+.wfe-designer-editor .wfe-editor {
+  flex: 1;
+}
+
+.wfe-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.wfe-screen {
+  padding: 16px;
+}
+
+.wfe-screen-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.wfe-screen-header h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.wfe-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 12px;
+}
+
+.wfe-table th,
+.wfe-table td {
+  padding: 8px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.wfe-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  cursor: pointer;
+  font: inherit;
+}
+
+.wfe-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+}
+
+.wfe-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wfe-form .wfe-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.wfe-form-actions {
+  display: flex;
+  gap: 6px;
+}

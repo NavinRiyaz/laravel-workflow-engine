@@ -90,3 +90,31 @@ describe('writing through the client', () => {
     ]);
   });
 });
+
+describe('workflow lists', () => {
+  it('returns a page of workflows with its next cursor', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => jsonResponse(200, { data: [{ id: 'w1' }], meta: { next_cursor: 'w1' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const page = await createApiClient('/api').listWorkflows('w0');
+
+    expect(page).toEqual({ items: [{ id: 'w1' }], nextCursor: 'w1' });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/workflows?after=w0');
+  });
+
+  it('creates workflows and drafts by key', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => jsonResponse(201, { data: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = createApiClient('/api');
+
+    await client.createWorkflow('licence', 'Licence');
+    await client.createDraft('licence');
+    await client.listVersions('licence');
+
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method ?? 'GET', init?.body])).toEqual([
+      ['/api/workflows', 'POST', JSON.stringify({ key: 'licence', name: 'Licence' })],
+      ['/api/workflows/licence/versions', 'POST', undefined],
+      ['/api/workflows/licence/versions', 'GET', undefined],
+    ]);
+  });
+});

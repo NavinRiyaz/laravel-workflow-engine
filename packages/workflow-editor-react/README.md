@@ -3,9 +3,7 @@
 The React visual designer for
 [navinprakash/laravel-workflow-engine](https://github.com/NavinRiyaz/laravel-workflow-engine).
 
-> **Early version.** It edits, saves, validates and publishes one
-> workflow version. Lists of workflows and versions come in the next
-> release.
+> **Early version.** APIs may change before 1.0.
 
 ## Installation
 
@@ -17,20 +15,41 @@ React 19 is a peer dependency: your app provides it.
 
 ## Usage
 
+The whole designer: a list of workflows, each workflow's versions, and the
+editor.
+
 ```tsx
-import { WorkflowEditor } from '@navinprakash/workflow-editor-react';
+import { WorkflowDesigner } from '@navinprakash/workflow-editor-react';
 import '@navinprakash/workflow-editor-react/style.css';
 
-export function DesignerPage({ versionId }: { versionId: string }) {
+export function DesignerPage() {
   return (
     <div style={{ height: 600 }}>
-      <WorkflowEditor apiBaseUrl="/api/workflow/v1" versionId={versionId} />
+      <WorkflowDesigner apiBaseUrl="/api/workflow/v1" />
     </div>
   );
 }
 ```
 
-The editor fills its parent, so give the parent a height.
+The designer fills its parent, so give the parent a height. It moves
+between its screens itself, so it needs no router; the browser address
+does not change. Pass `workflowKey="licence_application"` to open on one
+workflow's versions.
+
+To edit a single version only, use the editor on its own:
+
+```tsx
+<WorkflowEditor apiBaseUrl="/api/workflow/v1" versionId={versionId} />
+```
+
+## Workflows and versions
+
+- **Workflows** lists every workflow, with **Load more** for long lists.
+  **New workflow** asks for a name and a key; the key is suggested from
+  the name, and the backend checks it.
+- **Versions** lists a workflow's versions, newest first. **New draft**
+  starts a draft as a copy of the latest version, with its layout. A
+  workflow has at most one draft at a time.
 
 ## Editing
 

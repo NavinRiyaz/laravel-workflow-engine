@@ -1,4 +1,13 @@
-import type { Problem, WorkflowLayout, WorkflowNode, WorkflowTransition, WorkflowVersion } from '../types';
+import type {
+  Page,
+  Problem,
+  VersionSummary,
+  WorkflowLayout,
+  WorkflowNode,
+  WorkflowSummary,
+  WorkflowTransition,
+  WorkflowVersion,
+} from '../types';
 
 /** An API error, carrying the backend's Problem Details. */
 export class ApiError extends Error {
@@ -12,6 +21,10 @@ export class ApiError extends Error {
 }
 
 export interface ApiClient {
+  listWorkflows(after?: string): Promise<Page<WorkflowSummary>>;
+  createWorkflow(key: string, name: string): Promise<WorkflowSummary>;
+  listVersions(workflowKey: string): Promise<VersionSummary[]>;
+  createDraft(workflowKey: string): Promise<WorkflowVersion>;
   getVersion(versionId: string): Promise<WorkflowVersion>;
   getLayout(versionId: string): Promise<WorkflowLayout>;
   saveGraph(versionId: string, revision: number, nodes: WorkflowNode[], transitions: WorkflowTransition[]): Promise<WorkflowVersion>;
@@ -28,6 +41,12 @@ export function createApiClient(baseUrl: string): ApiClient {
   const base = baseUrl.replace(/\/+$/, '');
 
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const body = await send<{ data: T }>(path, init);
+
+    return body.data;
+  }
+
+  async function send<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set('Accept', 'application/json');
 
@@ -46,14 +65,24 @@ export function createApiClient(baseUrl: string): ApiClient {
       throw new ApiError(await readProblem(response));
     }
 
-    const body = (await response.json()) as { data: T };
-
-    return body.data;
+    return (await response.json()) as T;
   }
 
   const version = (versionId: string, path = ''): string => `/versions/${encodeURIComponent(versionId)}${path}`;
 
+  const workflow = (key: string, path = ''): string => `/workflows/${encodeURIComponent(key)}${path}`;
+
   return {
+    listWorkflows: async (after) => {
+      const query = after === undefined ? '' : `?after=${encodeURIComponent(after)}`;
+      const body = await send<{ data: WorkflowSummary[]; meta: { next_cursor: string | null } }>(`/workflows${query}`);
+
+      return { items: body.data, nextCursor: body.meta.next_cursor };
+    },
+    createWorkflow: (key, name) =>
+      request<WorkflowSummary>('/workflows', { method: 'POST', body: JSON.stringify({ key, name }) }),
+    listVersions: (workflowKey) => request<VersionSummary[]>(workflow(workflowKey, '/versions')),
+    createDraft: (workflowKey) => request<WorkflowVersion>(workflow(workflowKey, '/versions'), { method: 'POST' }),
     getVersion: (versionId) => request<WorkflowVersion>(version(versionId)),
     getLayout: (versionId) => request<WorkflowLayout>(version(versionId, '/layout')),
     saveGraph: (versionId, revision, nodes, transitions) =>

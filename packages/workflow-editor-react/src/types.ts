@@ -25,6 +25,28 @@ export interface WorkflowTransition {
   configuration: Configuration;
 }
 
+export interface WorkflowSummary {
+  id: string;
+  key: string;
+  name: string;
+  status: 'active' | 'retired';
+}
+
+export interface VersionSummary {
+  id: string;
+  number: number;
+  status: VersionStatus;
+  revision: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One page of a cursor-paged list. */
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
 export interface WorkflowVersion {
   id: string;
   workflow_id: string;
