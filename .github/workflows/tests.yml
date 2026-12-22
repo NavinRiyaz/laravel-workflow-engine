@@ -36,10 +36,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Pest 5 needs PHPUnit 13 and Symfony 8, which Laravel 12 cannot use.
           - laravel: '12'
             testbench: '^10.12'
+            pest: '^4.0'
           - laravel: '13'
             testbench: '^11.3'
+            pest: '^5.0'
     steps:
       - uses: actions/checkout@v4
 
@@ -51,7 +54,7 @@ jobs:
 
       - name: Install Laravel ${{ matrix.laravel }}
         run: |
-          composer require --dev "orchestra/testbench:${{ matrix.testbench }}" --no-update --no-interaction
+          composer require --dev "orchestra/testbench:${{ matrix.testbench }}" "pestphp/pest:${{ matrix.pest }}" --no-update --no-interaction
           composer update --with-all-dependencies --prefer-dist --no-interaction --no-progress
 
       - run: composer test

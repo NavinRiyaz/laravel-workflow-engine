@@ -270,8 +270,9 @@ it('persists and restores output from a waiting node execution', function (): vo
     expect($saved->revision())->toBe(1)
         ->and($saved->nodeExecutions()[0]->status())
         ->toBe(NodeExecutionStatus::Waiting)
+        // MySQL does not keep JSON object key order, so compare without it.
         ->and($saved->nodeExecutions()[0]->output())
-        ->toBe($output);
+        ->toEqual($output);
 });
 
 it('persists and restores an active execution lease', function (): void {

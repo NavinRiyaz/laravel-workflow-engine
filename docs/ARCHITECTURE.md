@@ -659,6 +659,10 @@ Use portable Laravel database abstractions.
 
 Database-specific concurrency implementations must account for locking differences.
 
+JSON columns do not preserve object key order on every database: MySQL
+reorders keys. Code must never depend on the order of keys read back from
+JSON configuration, context, output or event data.
+
 ## 14. Transaction and concurrency architecture
 
 Workflow operations are transaction-aware.

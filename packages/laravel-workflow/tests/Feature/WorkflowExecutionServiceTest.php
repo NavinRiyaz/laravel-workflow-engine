@@ -215,8 +215,9 @@ it('executes a published workflow from start to end and persists its results', f
 
     expect($finalState->instance()->status())
         ->toBe(WorkflowInstanceStatus::Completed)
+        // MySQL does not keep JSON object key order, so compare without it.
         ->and($finalState->instance()->executionContext()->data())
-        ->toBe([
+        ->toEqual([
             'application_id' => 1001,
             'approved' => true,
         ])
@@ -2615,7 +2616,8 @@ it('assigns a human task to the resolved actors when it becomes active', functio
         ->and($state->taskAssignments()[0]->targetType())->toBe('user')
         ->and($state->taskAssignments()[0]->targetId())->toBe('clerk:1')
         ->and($assigned)->toHaveCount(2)
-        ->and($assigned[0]->data)->toBe(['assignee' => 'clerk:1', 'target_type' => 'user', 'target_id' => 'clerk:1']);
+        // MySQL does not keep JSON object key order, so compare without it.
+        ->and($assigned[0]->data)->toEqual(['assignee' => 'clerk:1', 'target_type' => 'user', 'target_id' => 'clerk:1']);
 });
 
 it('lets only an assigned actor complete or return a task', function (string $method, array $arguments): void {
