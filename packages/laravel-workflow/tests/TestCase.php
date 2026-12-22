@@ -52,6 +52,26 @@ abstract class TestCase extends OrchestraTestCase
             return;
         }
 
+        if ($connection === 'mysql') {
+            $app['config']->set('database.default', 'mysql');
+
+            $app['config']->set('database.connections.mysql', [
+                'driver' => 'mysql',
+                'host' => getenv('WORKFLOW_TEST_DB_HOST') ?: '127.0.0.1',
+                'port' => getenv('WORKFLOW_TEST_DB_PORT') ?: '3306',
+                'database' => getenv('WORKFLOW_TEST_DB_DATABASE') ?: 'workflow_engine_test',
+                'username' => getenv('WORKFLOW_TEST_DB_USERNAME') ?: 'workflow_engine_test',
+                'password' => getenv('WORKFLOW_TEST_DB_PASSWORD') ?: '',
+                'charset' => 'utf8mb4',
+                'collation' => 'utf8mb4_unicode_ci',
+                'prefix' => '',
+                'strict' => true,
+                'engine' => 'InnoDB',
+            ]);
+
+            return;
+        }
+
         throw new \InvalidArgumentException(
             sprintf('Unsupported workflow test database connection: %s', $connection),
         );

@@ -36,8 +36,8 @@
     },
     "scripts": {
         "test": "pest --configuration=packages/laravel-workflow/phpunit.xml --test-directory=packages/laravel-workflow/tests",
-        "format": "pint packages/laravel-workflow/src packages/laravel-workflow/tests",
-        "format:check": "pint --test packages/laravel-workflow/src packages/laravel-workflow/tests",
+        "format": "pint packages/laravel-workflow/src packages/laravel-workflow/tests packages/laravel-workflow/database packages/laravel-workflow/config",
+        "format:check": "pint --test packages/laravel-workflow/src packages/laravel-workflow/tests packages/laravel-workflow/database packages/laravel-workflow/config",
         "analyse": "phpstan analyse --configuration=phpstan.neon.dist --no-progress --memory-limit=1G"
     }
 }
