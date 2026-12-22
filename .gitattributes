@@ -1,6 +1,7 @@
 # Keep the Composer package download to the runtime code.
 /.github export-ignore
 /docs export-ignore
+/packages export-ignore
 /tests export-ignore
 /.gitattributes export-ignore
 /.gitignore export-ignore
