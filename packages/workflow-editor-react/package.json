@@ -1,6 +1,6 @@
 {
   "name": "@navinprakash/workflow-editor-react",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "React visual designer for navinprakash/laravel-workflow-engine.",
   "license": "MIT",
   "type": "module",

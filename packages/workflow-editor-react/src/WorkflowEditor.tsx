@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, createApiClient, type ApiClient } from './api/client';
 import { errorMessage } from './api/errorMessage';
 import { flowEdge, flowNode, fromFlow, layoutOf, toFlow, type EdgeData, type NodeData } from './canvas/toFlow';
+import { unusedOutcome } from './editor/configuration';
 import { PropertiesPanel } from './editor/PropertiesPanel';
 import { Toolbar } from './editor/Toolbar';
 import { uuidv7 } from './ids';
@@ -137,7 +138,10 @@ function Editor({ client, initialVersion, layout, onReload }: EditorProps) {
   }
 
   function onConnect(connection: Connection): void {
-    const edge = flowEdge({ id: uuidv7(), source: connection.source, target: connection.target, type: 'exclusive', configuration: {} });
+    const source = nodes.find((node) => node.id === connection.source)?.data.workflowNode;
+    const outcome = unusedOutcome(source, fromFlow(nodes, edges).transitions);
+    const configuration = outcome === undefined ? {} : { outcome };
+    const edge = flowEdge({ id: uuidv7(), source: connection.source, target: connection.target, type: 'exclusive', configuration });
     setEdges((current) => [...current, edge]);
     setDirty(true);
   }
