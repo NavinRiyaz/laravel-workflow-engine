@@ -53,6 +53,7 @@ it('starts a workflow, lists the task and completes it', function (): void {
         ->assertJsonPath('data.waiting_task.outcomes', ['approved', 'rejected'])
         ->assertJsonPath('data.waiting_task.assignees', ['42'])
         ->assertJsonPath('data.waiting_task.assigned_to_me', true)
+        ->assertJsonPath('data.waiting_task.approvals', null)
         ->json('data');
 
     $this->getJson(API.'/tasks')

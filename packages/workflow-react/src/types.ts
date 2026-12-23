@@ -22,6 +22,8 @@ export interface WaitingTask {
   assignees: string[];
   /** Whether the logged-in user may decide this task. */
   assigned_to_me: boolean;
+  /** Votes so far, when several assignees must approve; otherwise null. */
+  approvals: { required: number; received: number } | null;
 }
 
 export interface Instance {

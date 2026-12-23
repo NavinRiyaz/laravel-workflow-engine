@@ -21,6 +21,10 @@ export function describe(entry: HistoryEntry): string | null {
       return 'Task assigned to';
     case 'human_task.unassigned':
       return 'No one could be assigned to the task';
+    case 'human_task.voted':
+      return `Voted ${humanize(text('outcome'))}`;
+    case 'human_task.approval_unreachable':
+      return 'Not enough assignees to reach the required approvals';
     case 'human_task.completed':
       return humanize(text('outcome'));
     case 'human_task.returned':

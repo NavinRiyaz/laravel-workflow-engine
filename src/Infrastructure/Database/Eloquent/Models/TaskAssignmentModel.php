@@ -15,6 +15,7 @@ use Carbon\CarbonImmutable;
  * @property-read string $target_type
  * @property-read string $target_id
  * @property-read string $status
+ * @property-read ?string $outcome
  * @property-read CarbonImmutable $resolved_at
  */
 class TaskAssignmentModel extends WorkflowModel

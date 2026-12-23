@@ -119,9 +119,14 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
         $instanceIds = $rows->map(fn (\stdClass $row): int => (int) $row->id)->values()->all();
         $waitingTasks = $this->waitingTasks($instanceIds);
         $assignees = $this->activeAssignees($instanceIds);
+        $outcomes = $this->assignmentOutcomes(array_values(array_map(
+            fn (array $waiting): int => $waiting['execution_id'],
+            $waitingTasks,
+        )));
 
-        return array_values($rows->map(function (\stdClass $row) use ($waitingTasks, $assignees): WorkflowInstanceView {
-            $task = $waitingTasks[(int) $row->id] ?? null;
+        return array_values($rows->map(function (\stdClass $row) use ($waitingTasks, $assignees, $outcomes): WorkflowInstanceView {
+            $waiting = $waitingTasks[(int) $row->id] ?? null;
+            $task = $waiting['node'] ?? null;
 
             return new WorkflowInstanceView(
                 id: PublicId::fromString((string) $row->public_id),
@@ -134,6 +139,7 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
                 waitingTaskTitle: $task?->title(),
                 outcomes: $task?->outcomes() ?? [],
                 assignees: $assignees[(int) $row->id] ?? [],
+                approvals: $waiting === null ? null : $this->approvals($waiting['node'], $outcomes[$waiting['execution_id']] ?? []),
                 startedAt: $this->utc((string) $row->created_at),
                 updatedAt: $this->utc((string) $row->updated_at),
             );
@@ -142,7 +148,7 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
 
     /**
      * @param  list<int>  $instanceIds
-     * @return array<int, WorkflowNode>
+     * @return array<int, array{node: WorkflowNode, execution_id: int}>
      */
     private function waitingTasks(array $instanceIds): array
     {
@@ -157,17 +163,63 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
             ->where("{$executions}.status", NodeExecutionStatus::Waiting->value)
             ->where("{$nodes}.type", NodeType::humanTask()->value())
             ->toBase()
-            ->get(["{$executions}.workflow_instance_id", "{$nodes}.public_id", "{$nodes}.configuration"]);
+            ->get(["{$executions}.id as execution_id", "{$executions}.workflow_instance_id", "{$nodes}.public_id", "{$nodes}.configuration"]);
 
         foreach ($rows as $row) {
-            $tasks[(int) $row->workflow_instance_id] = new WorkflowNode(
-                PublicId::fromString((string) $row->public_id),
-                NodeType::humanTask(),
-                $this->decode((string) $row->configuration),
-            );
+            $tasks[(int) $row->workflow_instance_id] = [
+                'node' => new WorkflowNode(
+                    PublicId::fromString((string) $row->public_id),
+                    NodeType::humanTask(),
+                    $this->decode((string) $row->configuration),
+                ),
+                'execution_id' => (int) $row->execution_id,
+            ];
         }
 
         return $tasks;
+    }
+
+    /**
+     * The outcome of every assignment of each waiting task, null where the
+     * assignee has not voted.
+     *
+     * @param  list<int>  $executionIds
+     * @return array<int, list<?string>>
+     */
+    private function assignmentOutcomes(array $executionIds): array
+    {
+        $outcomes = [];
+
+        $rows = TaskAssignmentModel::query()
+            ->whereIn('node_execution_id', $executionIds)
+            ->toBase()
+            ->get(['node_execution_id', 'outcome']);
+
+        foreach ($rows as $row) {
+            $outcomes[(int) $row->node_execution_id][] = $row->outcome === null ? null : (string) $row->outcome;
+        }
+
+        return $outcomes;
+    }
+
+    /**
+     * Approval progress of a multi-approval task (ADR-081).
+     *
+     * @param  list<?string>  $outcomes
+     * @return array{required: int, received: int}|null
+     */
+    private function approvals(WorkflowNode $node, array $outcomes): ?array
+    {
+        $approval = $node->approval();
+
+        if (! $approval->isMultiApproval()) {
+            return null;
+        }
+
+        return [
+            'required' => $approval->requiredApprovals(count($outcomes)),
+            'received' => count(array_filter($outcomes, fn (?string $outcome): bool => $outcome === $approval->outcome())),
+        ];
     }
 
     /**

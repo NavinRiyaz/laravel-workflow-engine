@@ -97,6 +97,11 @@ export function WorkflowInstance({
       {task !== null && (
         <div className="wfr-task">
           <h3>{task.title ?? 'Task'}</h3>
+          {task.approvals !== null && (
+            <p className="wfr-meta">
+              {task.approvals.received} of {task.approvals.required} approvals
+            </p>
+          )}
           {task.assigned_to_me ? (
             <div className="wfr-actions">
               {task.outcomes.map((outcome) => (
@@ -109,7 +114,7 @@ export function WorkflowInstance({
               </button>
             </div>
           ) : (
-            <p className="wfr-hint">This task is assigned to someone else.</p>
+            <p className="wfr-hint">This task is waiting for someone else.</p>
           )}
         </div>
       )}

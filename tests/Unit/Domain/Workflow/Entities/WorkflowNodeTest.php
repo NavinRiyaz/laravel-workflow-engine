@@ -123,6 +123,17 @@ it('returns no action identifier when none is configured', function (array $conf
     'not a string' => [['action' => ['documents.generate']]],
 ]);
 
+it('lets any assignee decide unless an approval rule is configured', function (): void {
+    $id = PublicId::fromString('019a0000-0000-7000-8000-000000000001');
+    $single = new WorkflowNode($id, NodeType::humanTask(), ['outcomes' => ['approved']]);
+    $committee = new WorkflowNode($id, NodeType::humanTask(), ['outcomes' => ['approved'], 'approval' => ['strategy' => 'all', 'outcome' => 'approved']]);
+
+    expect($single->approval()->isMultiApproval())->toBeFalse()
+        ->and($single->resubmissionAssignment())->toBe(ResubmissionAssignment::PreviousAssignee)
+        ->and($committee->approval()->isMultiApproval())->toBeTrue()
+        ->and($committee->resubmissionAssignment())->toBe(ResubmissionAssignment::NodeAssignment);
+});
+
 it('returns the configured human-task title', function (array $configuration, ?string $expected): void {
     $node = new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000001'), NodeType::humanTask(), $configuration);
 

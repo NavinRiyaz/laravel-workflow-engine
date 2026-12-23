@@ -16,6 +16,7 @@ final readonly class WorkflowInstanceView
     /**
      * @param  list<string>  $outcomes  Outcomes of the waiting human task.
      * @param  list<string>  $assignees  Active assignees of the waiting human task.
+     * @param  array{required: int, received: int}|null  $approvals  Votes of a multi-approval task.
      */
     public function __construct(
         private PublicId $id,
@@ -28,6 +29,7 @@ final readonly class WorkflowInstanceView
         private ?string $waitingTaskTitle,
         private array $outcomes,
         private array $assignees,
+        private ?array $approvals,
         private DateTimeImmutable $startedAt,
         private DateTimeImmutable $updatedAt,
     ) {}
@@ -89,6 +91,14 @@ final readonly class WorkflowInstanceView
     public function assignees(): array
     {
         return $this->assignees;
+    }
+
+    /**
+     * @return array{required: int, received: int}|null
+     */
+    public function approvals(): ?array
+    {
+        return $this->approvals;
     }
 
     public function startedAt(): DateTimeImmutable

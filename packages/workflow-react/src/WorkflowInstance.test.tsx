@@ -90,13 +90,23 @@ describe('WorkflowInstance', () => {
   });
 
   it('hides the decision buttons from users who are not assigned', async () => {
-    const waitingTask = { node_id: 'review', title: 'Clerk review', outcomes: ['approved'], assignees: ['42'], assigned_to_me: false };
+    const waitingTask = { node_id: 'review', title: 'Clerk review', outcomes: ['approved'], assignees: ['42'], assigned_to_me: false, approvals: null };
     stubApi(instance({ waiting_task: waitingTask }), [started]);
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
 
-    expect(await screen.findByText('This task is assigned to someone else.')).toBeDefined();
+    expect(await screen.findByText('This task is waiting for someone else.')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Approved' })).toBeNull();
+  });
+
+  it('shows approval progress when several assignees must approve', async () => {
+    const waitingTask = { node_id: 'review', title: 'Committee review', outcomes: ['approved'], assignees: ['42', '43'], assigned_to_me: true, approvals: { required: 2, received: 1 } };
+    stubApi(instance({ waiting_task: waitingTask }), [started, { ...started, id: 'h2', type: 'human_task.voted', actor: '44', data: { outcome: 'approved' } }]);
+
+    render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
+
+    expect(await screen.findByText('1 of 2 approvals')).toBeDefined();
+    expect(screen.getByText(/Voted Approved/).textContent).toBe('Voted Approved by user 44');
   });
 
   it('returns a task with a reason', async () => {

@@ -154,6 +154,28 @@ describe('editing a draft', () => {
     expect(graph.nodes[4]?.configuration).toEqual({ title: 'Clerk review' });
   });
 
+  it('configures a task that several assignees must approve', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    await user.click(button('+ Human task'));
+    await user.type(screen.getByLabelText('Outcomes (comma-separated)'), 'approved, rejected,');
+    await user.selectOptions(screen.getByLabelText('After resubmission, assign to'), 'specific_assignee');
+    await user.selectOptions(screen.getByLabelText('Who must approve'), 'threshold');
+    await user.type(screen.getByLabelText('Approvals needed'), '3');
+
+    expect(screen.queryByLabelText('After resubmission, assign to')).toBeNull();
+    expect(screen.getByText('After resubmission, every assignee votes again.')).toBeDefined();
+
+    await user.click(button('Save'));
+    await screen.findByText('Saved.');
+    const graph = calls.find((call) => call.url.endsWith('/graph'))?.body as { nodes: Array<{ configuration: unknown }> };
+    expect(graph.nodes[4]?.configuration).toEqual({
+      outcomes: ['approved', 'rejected'],
+      approval: { strategy: 'threshold', outcome: 'approved', count: 3 },
+    });
+  });
+
   it('deletes the selected node', async () => {
     stubApi(reviewVersion());
     const user = await openEditor();

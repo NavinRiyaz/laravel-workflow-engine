@@ -282,6 +282,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 targetId: $assignmentModel->target_id,
                 resolvedAt: DateTimeImmutable::createFromInterface($assignmentModel->resolved_at),
                 status: TaskAssignmentStatus::from($assignmentModel->status),
+                outcome: $assignmentModel->outcome,
             );
         }
 
@@ -1025,7 +1026,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 }
 
                 if ($model->status !== $assignment->status()->value) {
-                    $model->update(['status' => $assignment->status()->value]);
+                    $model->update(['status' => $assignment->status()->value, 'outcome' => $assignment->outcome()]);
                 }
 
                 continue;
@@ -1044,6 +1045,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 'target_type' => $assignment->targetType(),
                 'target_id' => $assignment->targetId(),
                 'status' => $assignment->status()->value,
+                'outcome' => $assignment->outcome(),
                 'resolved_at' => $assignment->resolvedAt(),
             ]);
         }

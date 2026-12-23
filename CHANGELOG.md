@@ -7,6 +7,16 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Approval strategies (ADR-081): a human task can require every assignee
+  (`all`) or a number of them (`threshold`) to approve. Each vote is
+  recorded as `human_task.voted`; any other outcome is decided by one
+  assignee. Instance responses include `waiting_task.approvals`.
+- `human_task.approval_unreachable` is recorded when a threshold exceeds
+  the number of assignees.
+- A migration adds the `outcome` column to `workflow_task_assignments`.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

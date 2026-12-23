@@ -22,6 +22,12 @@ const RESUBMISSION_OPTIONS: Array<[string, string]> = [
   ['specific_assignee', 'A specific assignee'],
 ];
 
+const APPROVAL_STRATEGIES: Array<[string, string]> = [
+  ['any', 'Any one assignee'],
+  ['all', 'Every assignee'],
+  ['threshold', 'A number of assignees'],
+];
+
 const TRANSITION_TYPES: Array<[string, string]> = [
   ['exclusive', 'Normal or conditional'],
   ['default', 'Fallback (otherwise)'],
@@ -71,6 +77,21 @@ function NodeFields({ node, onNodeChange, onValidityChange }: PropertiesPanelPro
 
   if (type === 'core.human_task') {
     const policy = typeof configuration['resubmission_assignment'] === 'string' ? configuration['resubmission_assignment'] : 'previous_assignee';
+    const approval = approvalOf(configuration);
+    const multiApproval = approval.strategy !== 'any';
+    const outcomes = Array.isArray(configuration['outcomes']) ? configuration['outcomes'].map(String) : [];
+
+    // A multi-approval task is always resubmitted to all its assignees, so
+    // the resubmission settings are dropped when one is chosen (ADR-081).
+    const setApproval = (next: Approval) => {
+      let changed = withKey(configuration, 'approval', next.strategy === 'any' ? undefined : next);
+
+      if (next.strategy !== 'any') {
+        changed = withKey(withKey(changed, 'resubmission_assignment', undefined), 'specific_assignee', undefined);
+      }
+
+      onNodeChange(changed);
+    };
 
     return (
       <>
@@ -84,12 +105,43 @@ function NodeFields({ node, onNodeChange, onValidityChange }: PropertiesPanelPro
           onValidityChange={(valid) => onValidityChange(`${node.id}:assignees`, valid)}
         />
         <SelectField
-          label="After resubmission, assign to"
-          value={policy}
-          options={RESUBMISSION_OPTIONS}
-          onChange={(value) => set('resubmission_assignment', value === 'previous_assignee' ? undefined : value)}
+          label="Who must approve"
+          value={approval.strategy}
+          options={APPROVAL_STRATEGIES}
+          onChange={(strategy) =>
+            setApproval(strategy === 'any' ? { strategy } : { ...approval, strategy, outcome: approval.outcome ?? outcomes[0] ?? '' })
+          }
         />
-        {policy === 'specific_assignee' && (
+        {multiApproval && (
+          <SelectField
+            label="Approval outcome"
+            value={approval.outcome ?? ''}
+            options={[['', '(choose)'], ...outcomes.map((outcome): [string, string] => [outcome, outcome])]}
+            onChange={(outcome) => setApproval({ ...approval, outcome })}
+          />
+        )}
+        {approval.strategy === 'threshold' && (
+          <TextField
+            label="Approvals needed"
+            type="number"
+            value={approval.count}
+            onChange={(value) => {
+              const { count: _previous, ...rest } = approval;
+              setApproval(value === '' ? rest : { ...rest, count: Number(value) });
+            }}
+          />
+        )}
+        {multiApproval ? (
+          <p className="wfe-hint">After resubmission, every assignee votes again.</p>
+        ) : (
+          <SelectField
+            label="After resubmission, assign to"
+            value={policy}
+            options={RESUBMISSION_OPTIONS}
+            onChange={(value) => set('resubmission_assignment', value === 'previous_assignee' ? undefined : value)}
+          />
+        )}
+        {!multiApproval && policy === 'specific_assignee' && (
           <JsonField
             label="Specific assignee (JSON)"
             value={configuration['specific_assignee']}
@@ -141,4 +193,26 @@ function EdgeFields({ edge, edgeSource, onEdgeChange, onValidityChange }: Proper
       />
     </>
   );
+}
+
+interface Approval {
+  strategy: string;
+  outcome?: string;
+  count?: number;
+}
+
+function approvalOf(configuration: Configuration): Approval {
+  const approval = configuration['approval'];
+
+  if (typeof approval !== 'object' || approval === null || Array.isArray(approval)) {
+    return { strategy: 'any' };
+  }
+
+  const { strategy, outcome, count } = approval as Record<string, unknown>;
+
+  return {
+    strategy: typeof strategy === 'string' ? strategy : 'any',
+    ...(typeof outcome === 'string' ? { outcome } : {}),
+    ...(typeof count === 'number' ? { count } : {}),
+  };
 }

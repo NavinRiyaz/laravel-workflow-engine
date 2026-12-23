@@ -621,6 +621,29 @@ final readonly class WorkflowExecutionService
             throw InvalidHumanTaskOutcome::forOutcome($outcome);
         }
 
+        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+        $approval = $node->approval();
+
+        // An approval vote that does not reach the required count only
+        // records the vote; the task keeps waiting for others (ADR-081).
+        if ($approval->countsAsVote($outcome)) {
+            $assignment = $this->activeAssignmentOf($state, $nodeExecution, $completedBy);
+            $approvals = $this->approvalsFor($state, $nodeExecution, $outcome) + 1;
+            $assigned = count($this->assignmentsFor($state, $nodeExecution));
+
+            if ($approvals < $approval->requiredApprovals($assigned)) {
+                $assignment->complete($outcome);
+
+                return $this->save($this->recordEvent(
+                    $state,
+                    WorkflowEventType::HumanTaskVoted,
+                    ['outcome' => $outcome],
+                    actor: $completedBy,
+                    nodeExecution: $nodeExecution,
+                ));
+            }
+        }
+
         // Refuse a loop outcome at its limit before changing anything (ADR-071).
         $outcomeTransition = array_find(
             $version->transitions(),
@@ -632,9 +655,7 @@ final readonly class WorkflowExecutionService
             throw LoopLimitReached::forOutcome($outcome);
         }
 
-        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
-
-        $this->closeAssignments($state, $nodeExecution, $completedBy);
+        $this->closeAssignments($state, $nodeExecution, $completedBy, $outcome);
 
         // Keep earlier output, such as a resubmission record, next to the decision.
         $nodeExecution->resume();
@@ -768,7 +789,7 @@ final readonly class WorkflowExecutionService
             ResubmissionAssignment::SpecificAssignee => $this->assignTargets($state, $nodeExecution, [$node->specificAssignee()]),
         };
 
-        return $this->save($state);
+        return $this->save($this->recordUnreachableApproval($state, $nodeExecution, $node));
     }
 
     /**
@@ -837,8 +858,35 @@ final readonly class WorkflowExecutionService
             nodeExecution: $nodeExecution,
         );
 
-        return $this->save(
+        return $this->save($this->recordUnreachableApproval(
             $this->assignTargets($state, $nodeExecution, $node->assignees()),
+            $nodeExecution,
+            $node,
+        ));
+    }
+
+    /**
+     * A threshold above the number of assignees can never be met. The task
+     * keeps waiting (fail closed), and the event lets hosts alert someone.
+     */
+    private function recordUnreachableApproval(
+        ExecutionState $state,
+        NodeExecution $nodeExecution,
+        WorkflowNode $node,
+    ): ExecutionState {
+        $approval = $node->approval();
+        $assigned = count($this->assignmentsFor($state, $nodeExecution));
+        $required = $approval->requiredApprovals($assigned);
+
+        if (! $approval->isMultiApproval() || $assigned === 0 || $assigned >= $required) {
+            return $state;
+        }
+
+        return $this->recordEvent(
+            $state,
+            WorkflowEventType::HumanTaskApprovalUnreachable,
+            ['required' => $required, 'assigned' => $assigned],
+            nodeExecution: $nodeExecution,
         );
     }
 
@@ -927,18 +975,48 @@ final readonly class WorkflowExecutionService
         ExecutionState $state,
         NodeExecution $nodeExecution,
         string $actor,
+        ?string $outcome = null,
     ): void {
-        $assignments = $state->activeAssignmentsFor($nodeExecution);
+        $this->activeAssignmentOf($state, $nodeExecution, $actor);
 
-        if (! array_any($assignments, fn (TaskAssignment $assignment): bool => $assignment->assignee() === $actor)) {
-            throw NotAssignedToTask::forActor($actor);
-        }
-
-        foreach ($assignments as $assignment) {
+        foreach ($state->activeAssignmentsFor($nodeExecution) as $assignment) {
             $assignment->assignee() === $actor
-                ? $assignment->complete()
+                ? $assignment->complete($outcome)
                 : $assignment->cancel();
         }
+    }
+
+    private function activeAssignmentOf(
+        ExecutionState $state,
+        NodeExecution $nodeExecution,
+        string $actor,
+    ): TaskAssignment {
+        return array_find(
+            $state->activeAssignmentsFor($nodeExecution),
+            fn (TaskAssignment $assignment): bool => $assignment->assignee() === $actor,
+        ) ?? throw NotAssignedToTask::forActor($actor);
+    }
+
+    /**
+     * Every assignment of a task execution, decided or not: the people the
+     * approval count is based on.
+     *
+     * @return list<TaskAssignment>
+     */
+    private function assignmentsFor(ExecutionState $state, NodeExecution $nodeExecution): array
+    {
+        return array_values(array_filter(
+            $state->taskAssignments(),
+            fn (TaskAssignment $assignment): bool => $assignment->nodeExecutionId()->equals($nodeExecution->id()),
+        ));
+    }
+
+    private function approvalsFor(ExecutionState $state, NodeExecution $nodeExecution, string $outcome): int
+    {
+        return count(array_filter(
+            $this->assignmentsFor($state, $nodeExecution),
+            fn (TaskAssignment $assignment): bool => $assignment->outcome() === $outcome,
+        ));
     }
 
     /**

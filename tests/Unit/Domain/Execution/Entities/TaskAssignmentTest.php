@@ -30,6 +30,16 @@ it('starts active with its source and a UTC resolution time', function (): void 
         ->and($assignment->resolvedAt()->format(DATE_ATOM))->toBe('2026-12-22T09:30:00+00:00');
 });
 
+it('records the outcome an assignee chose', function (): void {
+    $assignment = createTaskAssignment();
+
+    expect($assignment->outcome())->toBeNull();
+
+    $assignment->complete('approved');
+
+    expect($assignment->outcome())->toBe('approved');
+});
+
 it('can be completed or cancelled once', function (string $first, TaskAssignmentStatus $expected): void {
     $assignment = createTaskAssignment();
 

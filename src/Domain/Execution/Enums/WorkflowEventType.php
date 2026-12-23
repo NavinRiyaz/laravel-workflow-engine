@@ -18,6 +18,8 @@ enum WorkflowEventType: string
     case HumanTaskWaiting = 'human_task.waiting';
     case HumanTaskAssigned = 'human_task.assigned';
     case HumanTaskUnassigned = 'human_task.unassigned';
+    case HumanTaskVoted = 'human_task.voted';
+    case HumanTaskApprovalUnreachable = 'human_task.approval_unreachable';
     case HumanTaskCompleted = 'human_task.completed';
     case HumanTaskReturned = 'human_task.returned';
     case HumanTaskResubmitted = 'human_task.resubmitted';

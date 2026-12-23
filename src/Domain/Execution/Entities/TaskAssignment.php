@@ -17,6 +17,8 @@ final class TaskAssignment
 {
     private TaskAssignmentStatus $status;
 
+    private ?string $outcome;
+
     private readonly DateTimeImmutable $resolvedAt;
 
     private function __construct(
@@ -28,6 +30,7 @@ final class TaskAssignment
         private readonly string $targetId,
         DateTimeImmutable $resolvedAt,
         TaskAssignmentStatus $status,
+        ?string $outcome,
     ) {
         if (trim($assignee) === '') {
             throw new DomainException('A task assignment requires an assignee.');
@@ -35,6 +38,7 @@ final class TaskAssignment
 
         $this->resolvedAt = $resolvedAt->setTimezone(new DateTimeZone('UTC'));
         $this->status = $status;
+        $this->outcome = $outcome;
     }
 
     public static function create(
@@ -55,6 +59,7 @@ final class TaskAssignment
             targetId: $targetId,
             resolvedAt: $resolvedAt,
             status: TaskAssignmentStatus::Active,
+            outcome: null,
         );
     }
 
@@ -67,6 +72,7 @@ final class TaskAssignment
         string $targetId,
         DateTimeImmutable $resolvedAt,
         TaskAssignmentStatus $status,
+        ?string $outcome,
     ): self {
         return new self(
             id: $id,
@@ -77,6 +83,7 @@ final class TaskAssignment
             targetId: $targetId,
             resolvedAt: $resolvedAt,
             status: $status,
+            outcome: $outcome,
         );
     }
 
@@ -120,15 +127,27 @@ final class TaskAssignment
         return $this->status;
     }
 
+    /**
+     * The outcome this assignee chose, or null when they did not decide.
+     */
+    public function outcome(): ?string
+    {
+        return $this->outcome;
+    }
+
     public function isActive(): bool
     {
         return $this->status === TaskAssignmentStatus::Active;
     }
 
-    public function complete(): void
+    /**
+     * @param  ?string  $outcome  The outcome chosen; null when the task was returned.
+     */
+    public function complete(?string $outcome = null): void
     {
         $this->assertActive();
         $this->status = TaskAssignmentStatus::Completed;
+        $this->outcome = $outcome;
     }
 
     public function cancel(): void

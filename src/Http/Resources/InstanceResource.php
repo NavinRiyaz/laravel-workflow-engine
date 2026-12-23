@@ -39,6 +39,7 @@ final class InstanceResource extends JsonResource
                 'outcomes' => $instance->outcomes(),
                 'assignees' => $instance->assignees(),
                 'assigned_to_me' => $actor !== '' && in_array($actor, $instance->assignees(), true),
+                'approvals' => $instance->approvals(),
             ],
             'started_at' => $instance->startedAt()->format(DATE_ATOM),
             'updated_at' => $instance->updatedAt()->format(DATE_ATOM),

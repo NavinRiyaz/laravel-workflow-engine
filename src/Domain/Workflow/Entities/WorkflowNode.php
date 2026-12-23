@@ -7,6 +7,7 @@ namespace NavinPrakash\LaravelWorkflow\Domain\Workflow\Entities;
 use DomainException;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\ResubmissionAssignment;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\ApprovalRule;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\AssignmentTarget;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\WorkflowConfiguration;
@@ -111,12 +112,32 @@ final readonly class WorkflowNode
     }
 
     /**
+     * Any assignee decides unless the task configures an approval rule.
+     *
+     * @throws DomainException When the rule is malformed.
+     */
+    public function approval(): ApprovalRule
+    {
+        $configuration = $this->configuration();
+
+        return array_key_exists('approval', $configuration)
+            ? ApprovalRule::fromConfiguration($configuration['approval'])
+            : ApprovalRule::any();
+    }
+
+    /**
+     * A multi-approval task is resubmitted to everyone on the node, so all
+     * assignees vote again (ADR-081).
+     *
      * @throws DomainException When the policy is unknown.
      */
     public function resubmissionAssignment(): ResubmissionAssignment
     {
-        $policy = $this->configuration()['resubmission_assignment']
-            ?? ResubmissionAssignment::PreviousAssignee->value;
+        $default = $this->approval()->isMultiApproval()
+            ? ResubmissionAssignment::NodeAssignment
+            : ResubmissionAssignment::PreviousAssignee;
+
+        $policy = $this->configuration()['resubmission_assignment'] ?? $default->value;
 
         return (is_string($policy) ? ResubmissionAssignment::tryFrom($policy) : null)
             ?? throw new DomainException('A human task has an unknown resubmission assignment policy.');

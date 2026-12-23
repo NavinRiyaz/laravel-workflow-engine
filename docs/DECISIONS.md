@@ -1230,6 +1230,35 @@ current user may decide it, without deciding that themselves (ADR-045).
   It only decides what a screen shows; every decision is still checked
   against the assignments (ADR-074) and the host's Gates.
 
+### ADR-081 — Approval strategies for human tasks
+
+**Status:** Accepted
+
+Implements ADR-022 and the rejection part of ADR-023.
+
+- A human task may configure `approval`: `{"strategy": "any"}` (the
+  default: the first assignee decides), `{"strategy": "all", "outcome":
+  "approved"}` or `{"strategy": "threshold", "outcome": "approved",
+  "count": 2}` (2–100). The outcome must be one of the task's outcomes.
+- Choosing the approval outcome is a vote: the assignee's assignment is
+  completed with that outcome and `human_task.voted` is recorded. The task
+  is decided when the votes reach the requirement, counted from the
+  assignment records inside the same revision-checked save. ALL requires
+  every assignee in the snapshot; THRESHOLD requires `count`.
+- Any other outcome (for example `rejected`) is decided by the first
+  assignee who chooses it. When the task is decided, the remaining active
+  assignments are cancelled.
+- A threshold above the number of assignees can never be met: the task
+  keeps waiting (fail closed) and `human_task.approval_unreachable` is
+  recorded so hosts can alert someone.
+- A return for clarification by any assignee returns the whole task. A
+  multi-approval task is always resubmitted to its node assignment, so
+  every assignee votes again; publication rejects another
+  `resubmission_assignment`.
+- Each assignment stores the outcome its assignee chose (new `outcome`
+  column). Instance responses include `waiting_task.approvals`
+  (`required`, `received`), or `null` for single-decision tasks.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

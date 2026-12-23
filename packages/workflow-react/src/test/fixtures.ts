@@ -22,7 +22,7 @@ export function instance(overrides: Partial<Instance> = {}): Instance {
     subject_type: 'application',
     subject_id: '1001',
     status: 'waiting',
-    waiting_task: { node_id: 'review', title: 'Clerk review', outcomes: ['approved', 'rejected'], assignees: ['42'], assigned_to_me: true },
+    waiting_task: { node_id: 'review', title: 'Clerk review', outcomes: ['approved', 'rejected'], assignees: ['42'], assigned_to_me: true, approvals: null },
     started_at: '2026-12-22T10:00:00+00:00',
     updated_at: '2026-12-22T10:00:00+00:00',
     ...overrides,

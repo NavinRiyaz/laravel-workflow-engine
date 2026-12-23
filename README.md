@@ -238,6 +238,27 @@ Node configuration for a human task:
 }
 ```
 
+### Several approvers
+
+By default the first assignee to decide completes the task. To need more
+approvals, configure `approval`:
+
+```json
+{
+    "outcomes": ["approved", "rejected"],
+    "assignees": [{"type": "role", "id": "committee"}],
+    "approval": {"strategy": "threshold", "outcome": "approved", "count": 2}
+}
+```
+
+- `all`: every assignee must choose the approval outcome; `threshold`:
+  `count` of them must. Each assignee decides once.
+- Any other outcome, such as `rejected`, is decided by the first assignee
+  who chooses it.
+- A threshold above the number of assignees keeps the task waiting and
+  records `human_task.approval_unreachable`.
+- After a return and resubmission every assignee votes again.
+
 `title` is optional: the name runtime screens show for the task (at most
 100 characters). `resubmission_assignment` is `previous_assignee` (default),
 `node_assignment` or `specific_assignee` (with a `specific_assignee`
@@ -417,7 +438,7 @@ Gate::define('workflow.cancel', fn ($user, WorkflowSubject $subject) => $user->i
 | `GET` | `/tasks?limit=&after=` | none | Your own waiting tasks |
 | `POST` | `/workflows/{key}/instances` | start | Start for a record: `{"subject_type", "subject_id", "context"}` |
 | `GET` | `/instances?subject_type=&subject_id=` | inspect | The workflows of one record, newest first |
-| `GET` | `/instances/{id}` | inspect | Status and the waiting task: `title`, `outcomes`, `assignees` and `assigned_to_me` |
+| `GET` | `/instances/{id}` | inspect | Status and the waiting task: `title`, `outcomes`, `assignees`, `assigned_to_me` and `approvals` |
 | `GET` | `/instances/{id}/history` | inspect | The audit trail, oldest first |
 | `POST` | `/instances/{id}/complete` | decide | `{"outcome"}` |
 | `POST` | `/instances/{id}/return` | decide | `{"reason"}` |

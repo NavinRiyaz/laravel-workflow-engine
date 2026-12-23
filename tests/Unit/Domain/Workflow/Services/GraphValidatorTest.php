@@ -876,6 +876,28 @@ it('accepts valid human task assignment configuration', function (array $assignm
     'specific assignee' => [['resubmission_assignment' => 'specific_assignee', 'specific_assignee' => ['type' => 'user', 'id' => 'director:1']]],
 ]);
 
+it('accepts a multi-approval human task', function (array $approval): void {
+    $version = createHumanTaskOutcomeVersion(['outcomes' => ['approved'], 'approval' => $approval], ['approved']);
+
+    expect((new GraphValidator)->validate($version))->toBeInstanceOf(GraphValidationResult::class);
+})->with([
+    'all' => [['strategy' => 'all', 'outcome' => 'approved']],
+    'threshold' => [['strategy' => 'threshold', 'outcome' => 'approved', 'count' => 3]],
+]);
+
+it('rejects an invalid multi-approval human task', function (array $configuration, string $message): void {
+    $version = createHumanTaskOutcomeVersion(['outcomes' => ['approved']] + $configuration, ['approved']);
+
+    expect(fn () => (new GraphValidator)->validate($version))->toThrow(DomainException::class, $message);
+})->with([
+    'unknown approval outcome' => [['approval' => ['strategy' => 'all', 'outcome' => 'accepted']], 'A human task approval outcome must be one of its outcomes.'],
+    'resubmits to one person' => [
+        ['approval' => ['strategy' => 'all', 'outcome' => 'approved'], 'resubmission_assignment' => 'previous_assignee'],
+        'A multi-approval human task must be resubmitted to its node assignment, so every assignee votes again.',
+    ],
+    'malformed approval' => [['approval' => ['strategy' => 'all']], 'A multi-approval human task must name its approval outcome.'],
+]);
+
 it('accepts a human task title', function (): void {
     $version = createHumanTaskOutcomeVersion(['outcomes' => ['approved'], 'title' => 'Clerk review'], ['approved']);
 

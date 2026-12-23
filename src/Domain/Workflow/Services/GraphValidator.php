@@ -97,6 +97,7 @@ final class GraphValidator
         );
 
         $this->validateHumanTaskOutcomes($version);
+        $this->validateHumanTaskApprovals($version);
         $this->validateHumanTaskAssignments($version);
         $this->validateHumanTaskTitles($version);
         $this->validateRouting($version);
@@ -337,6 +338,33 @@ final class GraphValidator
 
             if ($node->resubmissionAssignment() === ResubmissionAssignment::SpecificAssignee) {
                 $node->specificAssignee();
+            }
+        }
+    }
+
+    private function validateHumanTaskApprovals(WorkflowVersion $version): void
+    {
+        foreach ($version->nodes() as $node) {
+            if (! $node->type()->isHumanTask()) {
+                continue;
+            }
+
+            $approval = $node->approval();
+
+            if (! $approval->isMultiApproval()) {
+                continue;
+            }
+
+            if (! in_array($approval->outcome(), $node->outcomes(), true)) {
+                throw new DomainException(
+                    'A human task approval outcome must be one of its outcomes.'
+                );
+            }
+
+            if ($node->resubmissionAssignment() !== ResubmissionAssignment::NodeAssignment) {
+                throw new DomainException(
+                    'A multi-approval human task must be resubmitted to its node assignment, so every assignee votes again.'
+                );
             }
         }
     }
