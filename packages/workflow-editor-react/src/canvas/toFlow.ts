@@ -18,6 +18,8 @@ const TYPE_LABELS: Record<WorkflowNode['type'], string> = {
   'core.human_task': 'Human task',
   'core.action': 'Action',
   'core.end': 'End',
+  'core.parallel': 'Parallel split',
+  'core.join': 'Join',
 };
 
 /** Convert a version and its layout to React Flow nodes and edges. */
@@ -164,7 +166,23 @@ function nodeLabel(node: WorkflowNode): string {
     return `${TYPE_LABELS[node.type]}: ${title}`;
   }
 
+  if (node.type === 'core.join') {
+    return `${TYPE_LABELS[node.type]}: ${joinSummary(node.configuration)}`;
+  }
+
   return TYPE_LABELS[node.type];
+}
+
+function joinSummary(configuration: WorkflowNode['configuration']): string {
+  if (configuration['policy'] === 'any') {
+    return 'any branch';
+  }
+
+  if (configuration['policy'] === 'threshold') {
+    return `${String(configuration['count'] ?? '?')} branches`;
+  }
+
+  return 'all branches';
 }
 
 function edgeLabel(transition: WorkflowTransition): string | undefined {

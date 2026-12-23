@@ -3,7 +3,7 @@ import { createApiClient } from './api/client';
 import { errorMessage } from './api/errorMessage';
 import { describe, humanize } from './history';
 import { defaultActorLabel, defaultSubjectLabel, type ActorLabel, type SubjectLabel } from './subject';
-import type { HistoryEntry, Instance } from './types';
+import type { HistoryEntry, Instance, WaitingTask } from './types';
 
 export interface WorkflowInstanceProps {
   /** The package API base URL, e.g. "/api/workflow/v1". */
@@ -22,6 +22,12 @@ export interface WorkflowInstanceProps {
 
 type FormKind = 'return' | 'cancel' | 'delegate' | 'reassign' | 'add';
 
+/** The open form, and the task it acts on (none for cancel). */
+interface OpenForm {
+  kind: FormKind;
+  task: WaitingTask | null;
+}
+
 const FORMS: Record<FormKind, { label: string; submitLabel: string; person: string | null }> = {
   return: { label: 'Why is it returned?', submitLabel: 'Return', person: null },
   cancel: { label: 'Why is it cancelled?', submitLabel: 'Cancel workflow', person: null },
@@ -32,7 +38,7 @@ const FORMS: Record<FormKind, { label: string; submitLabel: string; person: stri
 
 const FINISHED = ['completed', 'failed', 'cancelled'];
 
-/** One workflow: its status, the waiting task with its actions, and its history. */
+/** One workflow: its status, the waiting tasks with their actions, and its history. */
 export function WorkflowInstance({
   apiBaseUrl,
   instanceId,
@@ -47,7 +53,7 @@ export function WorkflowInstance({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState<FormKind | null>(null);
+  const [form, setForm] = useState<OpenForm | null>(null);
 
   useEffect(() => {
     setInstance(null);
@@ -76,26 +82,28 @@ export function WorkflowInstance({
     }
   }
 
-  function submitForm(kind: FormKind, { reason, person, from }: FormValues): void {
+  function submitForm({ kind, task }: OpenForm, { reason, person, from }: FormValues): void {
+    const nodeId = task?.node_id ?? '';
+
     void act(() => {
       switch (kind) {
         case 'return':
-          return client.returnTask(instanceId, reason);
+          return client.returnTask(instanceId, nodeId, reason);
         case 'cancel':
           return client.cancel(instanceId, reason);
         case 'delegate':
-          return client.delegate(instanceId, person, reason);
+          return client.delegate(instanceId, nodeId, person, reason);
         case 'reassign':
-          return client.reassign(instanceId, from, person, reason);
+          return client.reassign(instanceId, nodeId, from, person, reason);
         case 'add':
-          return client.addAssignee(instanceId, person, reason);
+          return client.addAssignee(instanceId, nodeId, person, reason);
       }
     });
   }
 
-  function decide(outcome: string): void {
+  function decide(task: WaitingTask, outcome: string): void {
     if (window.confirm(`Record the outcome "${humanize(outcome)}"?`)) {
-      void act(() => client.complete(instanceId, outcome));
+      void act(() => client.complete(instanceId, task.node_id, outcome));
     }
   }
 
@@ -111,7 +119,7 @@ export function WorkflowInstance({
     return <p className="wfr-hint">Loading…</p>;
   }
 
-  const task = instance.status === 'waiting' ? instance.waiting_task : null;
+  const tasks = instance.status === 'waiting' ? instance.waiting_tasks : [];
   const finished = FINISHED.includes(instance.status);
 
   return (
@@ -124,53 +132,20 @@ export function WorkflowInstance({
         <span className={`wfr-status wfr-status-${instance.status}`}>{instance.status}</span>
       </header>
 
-      {task !== null && (
-        <div className="wfr-task">
-          <h3>{task.title ?? 'Task'}</h3>
-          {task.approvals !== null && (
-            <p className="wfr-meta">
-              {task.approvals.received} of {task.approvals.required} approvals
-            </p>
-          )}
-          {task.on_behalf_of !== null && <p className="wfr-meta">On behalf of {actorLabel(task.on_behalf_of)}</p>}
-          {form !== null ? null : task.assigned_to_me ? (
-            <div className="wfr-actions">
-              {task.outcomes.map((outcome) => (
-                <button key={outcome} type="button" disabled={busy} onClick={() => decide(outcome)}>
-                  {humanize(outcome)}
-                </button>
-              ))}
-              <button type="button" disabled={busy} onClick={() => setForm('return')}>
-                Return for clarification
-              </button>
-              {task.on_behalf_of === null && (
-                <button type="button" disabled={busy} onClick={() => setForm('delegate')}>
-                  Delegate
-                </button>
-              )}
-            </div>
-          ) : task.delegated_by_me ? (
-            <div className="wfr-actions">
-              <p className="wfr-hint">You delegated this task.</p>
-              <button type="button" disabled={busy} onClick={() => void act(() => client.takeBack(instanceId))}>
-                Take back
-              </button>
-            </div>
-          ) : (
-            <p className="wfr-hint">This task is waiting for someone else.</p>
-          )}
-          {allowReassign && form === null && (
-            <div className="wfr-actions wfr-admin">
-              <button type="button" disabled={busy || task.assignees.length === 0} onClick={() => setForm('reassign')}>
-                Reassign
-              </button>
-              <button type="button" disabled={busy} onClick={() => setForm('add')}>
-                Add assignee
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Forms replace the task buttons, so only one action is open at a time. */}
+      {form === null &&
+        tasks.map((task) => (
+          <TaskCard
+            key={task.node_id}
+            task={task}
+            busy={busy}
+            allowReassign={allowReassign}
+            actorLabel={actorLabel}
+            onDecide={(outcome) => decide(task, outcome)}
+            onTakeBack={() => void act(() => client.takeBack(instanceId, task.node_id))}
+            onOpen={(kind) => setForm({ kind, task })}
+          />
+        ))}
 
       {instance.status === 'returned' && (
         <div className="wfr-task">
@@ -185,9 +160,10 @@ export function WorkflowInstance({
 
       {form !== null && (
         <ActionForm
-          key={form}
-          {...FORMS[form]}
-          assignees={form === 'reassign' ? (task?.assignees ?? []) : null}
+          key={form.kind}
+          {...FORMS[form.kind]}
+          task={form.task?.title ?? null}
+          assignees={form.kind === 'reassign' ? (form.task?.assignees ?? []) : null}
           actorLabel={actorLabel}
           busy={busy}
           onSubmit={(values) => submitForm(form, values)}
@@ -202,7 +178,7 @@ export function WorkflowInstance({
       )}
 
       {allowCancel && !finished && form === null && (
-        <button type="button" className="wfr-cancel" disabled={busy} onClick={() => setForm('cancel')}>
+        <button type="button" className="wfr-cancel" disabled={busy} onClick={() => setForm({ kind: 'cancel', task: null })}>
           Cancel workflow
         </button>
       )}
@@ -214,6 +190,67 @@ export function WorkflowInstance({
         ))}
       </ol>
     </section>
+  );
+}
+
+interface TaskCardProps {
+  task: WaitingTask;
+  busy: boolean;
+  allowReassign: boolean;
+  actorLabel: ActorLabel;
+  onDecide: (outcome: string) => void;
+  onTakeBack: () => void;
+  onOpen: (kind: FormKind) => void;
+}
+
+/** One waiting task with the actions the logged-in user may take. */
+function TaskCard({ task, busy, allowReassign, actorLabel, onDecide, onTakeBack, onOpen }: TaskCardProps) {
+  return (
+    <div className="wfr-task">
+      <h3>{task.title ?? 'Task'}</h3>
+      {task.approvals !== null && (
+        <p className="wfr-meta">
+          {task.approvals.received} of {task.approvals.required} approvals
+        </p>
+      )}
+      {task.on_behalf_of !== null && <p className="wfr-meta">On behalf of {actorLabel(task.on_behalf_of)}</p>}
+      {task.assigned_to_me ? (
+        <div className="wfr-actions">
+          {task.outcomes.map((outcome) => (
+            <button key={outcome} type="button" disabled={busy} onClick={() => onDecide(outcome)}>
+              {humanize(outcome)}
+            </button>
+          ))}
+          <button type="button" disabled={busy} onClick={() => onOpen('return')}>
+            Return for clarification
+          </button>
+          {task.on_behalf_of === null && (
+            <button type="button" disabled={busy} onClick={() => onOpen('delegate')}>
+              Delegate
+            </button>
+          )}
+        </div>
+      ) : task.delegated_by_me ? (
+        <div className="wfr-actions">
+          <p className="wfr-hint">You delegated this task.</p>
+          <button type="button" disabled={busy} onClick={onTakeBack}>
+            Take back
+          </button>
+        </div>
+      ) : (
+        <p className="wfr-hint">This task is waiting for someone else.</p>
+      )}
+      {allowReassign && (
+        <div className="wfr-actions wfr-admin">
+          <button type="button" disabled={busy || task.assignees.length === 0} onClick={() => onOpen('reassign')}>
+            Reassign
+          </button>
+          <button type="button" disabled={busy} onClick={() => onOpen('add')}>
+            Add assignee
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -267,6 +304,8 @@ interface FormValues {
 interface ActionFormProps {
   label: string;
   submitLabel: string;
+  /** The title of the task the form acts on, if it has one. */
+  task: string | null;
   /** The label of the user ID field, or null when the form only asks for a reason. */
   person: string | null;
   /** Current assignees to reassign from, or null when not reassigning. */
@@ -277,7 +316,7 @@ interface ActionFormProps {
   onClose: () => void;
 }
 
-function ActionForm({ label, submitLabel, person, assignees, actorLabel, busy, onSubmit, onClose }: ActionFormProps) {
+function ActionForm({ label, submitLabel, task, person, assignees, actorLabel, busy, onSubmit, onClose }: ActionFormProps) {
   const [reason, setReason] = useState('');
   const [personId, setPersonId] = useState('');
   const [from, setFrom] = useState(assignees?.[0] ?? '');
@@ -290,6 +329,7 @@ function ActionForm({ label, submitLabel, person, assignees, actorLabel, busy, o
 
   return (
     <form className="wfr-reason" onSubmit={submit}>
+      {task !== null && <h3>{task}</h3>}
       {assignees !== null && (
         <label>
           Reassign from

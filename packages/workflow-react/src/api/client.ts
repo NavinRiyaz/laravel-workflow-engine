@@ -23,14 +23,16 @@ export interface ApiClient {
   startWorkflow(workflowKey: string, input: StartInput): Promise<Instance>;
   getInstance(instanceId: string): Promise<Instance>;
   getHistory(instanceId: string): Promise<HistoryEntry[]>;
-  complete(instanceId: string, outcome: string): Promise<Instance>;
-  returnTask(instanceId: string, reason: string): Promise<Instance>;
+  // Task actions name the task by its node ID, since parallel branches can
+  // wait at several tasks at once (ADR-084).
+  complete(instanceId: string, nodeId: string, outcome: string): Promise<Instance>;
+  returnTask(instanceId: string, nodeId: string, reason: string): Promise<Instance>;
   resubmit(instanceId: string): Promise<Instance>;
   cancel(instanceId: string, reason: string): Promise<Instance>;
-  delegate(instanceId: string, to: string, reason: string): Promise<Instance>;
-  takeBack(instanceId: string): Promise<Instance>;
-  reassign(instanceId: string, from: string, to: string, reason: string): Promise<Instance>;
-  addAssignee(instanceId: string, assignee: string, reason: string): Promise<Instance>;
+  delegate(instanceId: string, nodeId: string, to: string, reason: string): Promise<Instance>;
+  takeBack(instanceId: string, nodeId: string): Promise<Instance>;
+  reassign(instanceId: string, nodeId: string, from: string, to: string, reason: string): Promise<Instance>;
+  addAssignee(instanceId: string, nodeId: string, assignee: string, reason: string): Promise<Instance>;
 }
 
 /**
@@ -91,14 +93,16 @@ export function createApiClient(baseUrl: string): ApiClient {
       }),
     getInstance: (instanceId) => request<Instance>(instance(instanceId)),
     getHistory: (instanceId) => request<HistoryEntry[]>(instance(instanceId, '/history')),
-    complete: (instanceId, outcome) => post(instance(instanceId, '/complete'), { outcome }),
-    returnTask: (instanceId, reason) => post(instance(instanceId, '/return'), { reason }),
+    complete: (instanceId, nodeId, outcome) => post(instance(instanceId, '/complete'), { node_id: nodeId, outcome }),
+    returnTask: (instanceId, nodeId, reason) => post(instance(instanceId, '/return'), { node_id: nodeId, reason }),
     resubmit: (instanceId) => post(instance(instanceId, '/resubmit')),
     cancel: (instanceId, reason) => post(instance(instanceId, '/cancel'), { reason }),
-    delegate: (instanceId, to, reason) => post(instance(instanceId, '/delegate'), { to, reason }),
-    takeBack: (instanceId) => post(instance(instanceId, '/take-back')),
-    reassign: (instanceId, from, to, reason) => post(instance(instanceId, '/reassign'), { from, to, reason }),
-    addAssignee: (instanceId, assignee, reason) => post(instance(instanceId, '/assignees'), { assignee, reason }),
+    delegate: (instanceId, nodeId, to, reason) => post(instance(instanceId, '/delegate'), { node_id: nodeId, to, reason }),
+    takeBack: (instanceId, nodeId) => post(instance(instanceId, '/take-back'), { node_id: nodeId }),
+    reassign: (instanceId, nodeId, from, to, reason) =>
+      post(instance(instanceId, '/reassign'), { node_id: nodeId, from, to, reason }),
+    addAssignee: (instanceId, nodeId, assignee, reason) =>
+      post(instance(instanceId, '/assignees'), { node_id: nodeId, assignee, reason }),
   };
 }
 

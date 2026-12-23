@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ActionHandlerNotFound;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\DraftVersionAlreadyExists;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyException;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotSpecified;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidWorkflowGraph;
@@ -62,6 +63,7 @@ final class ProblemDetails
         WorkflowExecutionNotFound::class => [404, 'workflow_instance_not_found'],
         NoPublishedVersion::class => [409, 'no_published_version'],
         HumanTaskNotWaiting::class => [409, 'task_not_waiting'],
+        HumanTaskNotSpecified::class => [422, 'task_not_specified'],
         WorkflowNotReturned::class => [409, 'workflow_not_returned'],
         LoopLimitReached::class => [409, 'loop_limit_reached'],
         ExecutionConcurrencyException::class => [409, 'workflow_instance_conflict'],

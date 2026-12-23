@@ -23,7 +23,7 @@ export function instance(overrides: Partial<Instance> = {}): Instance {
     subject_type: 'application',
     subject_id: '1001',
     status: 'waiting',
-    waiting_task: waitingTask(),
+    waiting_tasks: [waitingTask()],
     started_at: '2026-12-22T10:00:00+00:00',
     updated_at: '2026-12-22T10:00:00+00:00',
     ...overrides,

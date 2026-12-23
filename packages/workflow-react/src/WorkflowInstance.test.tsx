@@ -64,8 +64,26 @@ describe('WorkflowInstance', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
   });
 
+  it('shows each task of parallel branches with its own buttons', async () => {
+    const legal = waitingTask({ node_id: 'legal', title: 'Legal review', outcomes: ['cleared'] });
+    const technical = waitingTask({ node_id: 'technical', title: 'Technical review', assigned_to_me: false });
+    stubApi(instance({ waiting_tasks: [legal, technical] }), [started, { ...started, id: 'h2', type: 'parallel.joined', actor: null, data: {} }]);
+    const user = userEvent.setup();
+
+    render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
+
+    expect(await screen.findByText('Legal review')).toBeDefined();
+    expect(screen.getByText('Technical review')).toBeDefined();
+    expect(screen.getByText('This task is waiting for someone else.')).toBeDefined();
+    expect(screen.getByText('Parallel branches joined')).toBeDefined();
+
+    await user.click(screen.getByRole('button', { name: 'Cleared' }));
+
+    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/complete', body: { node_id: 'legal', outcome: 'cleared' } });
+  });
+
   it('records an outcome after confirmation and shows the new state', async () => {
-    const completed = instance({ status: 'completed', waiting_task: null });
+    const completed = instance({ status: 'completed', waiting_tasks: [] });
     stubApi(instance(), [started], [200, { data: completed }]);
     const user = userEvent.setup();
 
@@ -73,7 +91,7 @@ describe('WorkflowInstance', () => {
     await user.click(await screen.findByRole('button', { name: 'Approved' }));
 
     expect(await screen.findByText('completed')).toBeDefined();
-    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/complete', body: { outcome: 'approved' } });
+    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/complete', body: { node_id: 'review', outcome: 'approved' } });
     expect(screen.queryByRole('button', { name: 'Approved' })).toBeNull();
     expect(calls.filter((call) => call.url.endsWith('/history'))).toHaveLength(2);
   });
@@ -90,7 +108,7 @@ describe('WorkflowInstance', () => {
   });
 
   it('hides the decision buttons from users who are not assigned', async () => {
-    stubApi(instance({ waiting_task: waitingTask({ outcomes: ['approved'], assigned_to_me: false }) }), [started]);
+    stubApi(instance({ waiting_tasks: [waitingTask({ outcomes: ['approved'], assigned_to_me: false })] }), [started]);
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
 
@@ -100,7 +118,7 @@ describe('WorkflowInstance', () => {
 
   it('shows approval progress when several assignees must approve', async () => {
     const committee = waitingTask({ title: 'Committee review', outcomes: ['approved'], assignees: ['42', '43'], approvals: { required: 2, received: 1 } });
-    stubApi(instance({ waiting_task: committee }), [started, { ...started, id: 'h2', type: 'human_task.voted', actor: '44', data: { outcome: 'approved' } }]);
+    stubApi(instance({ waiting_tasks: [committee] }), [started, { ...started, id: 'h2', type: 'human_task.voted', actor: '44', data: { outcome: 'approved' } }]);
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
 
@@ -109,7 +127,7 @@ describe('WorkflowInstance', () => {
   });
 
   it('returns a task with a reason', async () => {
-    stubApi(instance(), [started], [200, { data: instance({ status: 'returned', waiting_task: null }) }]);
+    stubApi(instance(), [started], [200, { data: instance({ status: 'returned', waiting_tasks: [] }) }]);
     const user = userEvent.setup();
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
@@ -120,11 +138,11 @@ describe('WorkflowInstance', () => {
     await user.click(button('Return'));
 
     expect(await screen.findByRole('button', { name: 'Resubmit' })).toBeDefined();
-    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/return', body: { reason: 'Attach the site plan.' } });
+    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/return', body: { node_id: 'review', reason: 'Attach the site plan.' } });
   });
 
   it('resubmits a returned workflow', async () => {
-    stubApi(instance({ status: 'returned', waiting_task: null }), [started], [200, { data: instance() }]);
+    stubApi(instance({ status: 'returned', waiting_tasks: [] }), [started], [200, { data: instance() }]);
     const user = userEvent.setup();
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
@@ -141,7 +159,7 @@ describe('WorkflowInstance', () => {
     expect(screen.queryByRole('button', { name: 'Cancel workflow' })).toBeNull();
     unmount();
 
-    stubApi(instance(), [started], [200, { data: instance({ status: 'cancelled', waiting_task: null }) }]);
+    stubApi(instance(), [started], [200, { data: instance({ status: 'cancelled', waiting_tasks: [] }) }]);
     const user = userEvent.setup();
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" allowCancel />);
     await user.click(await screen.findByRole('button', { name: 'Cancel workflow' }));
@@ -173,7 +191,7 @@ describe('WorkflowInstance', () => {
   });
 
   it('delegates the task to a colleague with a reason', async () => {
-    stubApi(instance(), [started], [200, { data: instance({ waiting_task: waitingTask({ assignees: ['7'], assigned_to_me: false, delegated_by_me: true }) }) }]);
+    stubApi(instance(), [started], [200, { data: instance({ waiting_tasks: [waitingTask({ assignees: ['7'], assigned_to_me: false, delegated_by_me: true })] }) }]);
     const user = userEvent.setup();
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
@@ -184,12 +202,12 @@ describe('WorkflowInstance', () => {
     await user.type(screen.getByLabelText('Why are you delegating it?'), 'On leave');
     await user.click(button('Delegate'));
 
-    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/delegate', body: { to: '7', reason: 'On leave' } });
+    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/delegate', body: { node_id: 'review', to: '7', reason: 'On leave' } });
     expect(await screen.findByText('You delegated this task.')).toBeDefined();
   });
 
   it('takes a delegated task back', async () => {
-    stubApi(instance({ waiting_task: waitingTask({ assignees: ['7'], assigned_to_me: false, delegated_by_me: true }) }), [started]);
+    stubApi(instance({ waiting_tasks: [waitingTask({ assignees: ['7'], assigned_to_me: false, delegated_by_me: true })] }), [started]);
     const user = userEvent.setup();
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
@@ -199,7 +217,7 @@ describe('WorkflowInstance', () => {
   });
 
   it('shows a delegate whom they act for and does not let them delegate again', async () => {
-    stubApi(instance({ waiting_task: waitingTask({ assignees: ['7'], on_behalf_of: '42' }) }), [started]);
+    stubApi(instance({ waiting_tasks: [waitingTask({ assignees: ['7'], on_behalf_of: '42' })] }), [started]);
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
 
@@ -208,7 +226,7 @@ describe('WorkflowInstance', () => {
   });
 
   it('lets an administrator reassign the task from a current assignee', async () => {
-    stubApi(instance({ waiting_task: waitingTask({ assignees: ['42', '43'], assigned_to_me: false }) }), [started]);
+    stubApi(instance({ waiting_tasks: [waitingTask({ assignees: ['42', '43'], assigned_to_me: false })] }), [started]);
     const user = userEvent.setup();
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" allowReassign />);
@@ -218,7 +236,7 @@ describe('WorkflowInstance', () => {
     await user.type(screen.getByLabelText('Why is it reassigned?'), 'On leave');
     await user.click(button('Reassign'));
 
-    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/reassign', body: { from: '43', to: '9', reason: 'On leave' } });
+    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/reassign', body: { node_id: 'review', from: '43', to: '9', reason: 'On leave' } });
   });
 
   it('hides the administrator actions unless allowed', async () => {

@@ -20,6 +20,19 @@ may contain breaking changes.
   (`HumanTaskNotSpecified`).
 - Branch tokens link to their split (`split_node_execution_id`, new
   migration).
+- Every task route accepts an optional `node_id` (`422
+  task_not_specified` when several tasks wait).
+- Designer (editor 0.5.0): Parallel split and Join nodes, a join policy
+  panel, and parallel connections from a split. Workflow screen (runtime
+  0.5.0): one card per waiting task, and history wording for joins.
+
+### Changed
+
+- **Breaking:** instance responses replace `waiting_task` with
+  `waiting_tasks`, a list that is empty while the workflow is not waiting.
+  `WorkflowInstanceView` returns `waitingTasks()` (`WaitingTaskView`)
+  instead of the single-task getters. The runtime client's task methods
+  take the task's node ID.
 
 ## [0.8.0] - 2026-12-23
 

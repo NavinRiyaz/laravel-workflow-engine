@@ -30,6 +30,12 @@ const APPROVAL_STRATEGIES: Array<[string, string]> = [
   ['threshold', 'A number of assignees'],
 ];
 
+const JOIN_POLICIES: Array<[string, string]> = [
+  ['all', 'All branches'],
+  ['any', 'Any one branch'],
+  ['threshold', 'A number of branches'],
+];
+
 const TRANSITION_TYPES: Array<[string, string]> = [
   ['exclusive', 'Normal or conditional'],
   ['default', 'Fallback (otherwise)'],
@@ -160,6 +166,42 @@ function NodeFields({ node, humanTasks, onNodeChange, onValidityChange }: Proper
     );
   }
 
+  if (type === 'core.join') {
+    const policy = typeof configuration['policy'] === 'string' ? configuration['policy'] : 'all';
+
+    return (
+      <>
+        <h3>Join</h3>
+        <SelectField
+          label="Continue after"
+          value={policy}
+          options={JOIN_POLICIES}
+          onChange={(value) =>
+            onNodeChange(value === 'threshold' ? { policy: value, count: 2 } : value === 'all' ? {} : { policy: value })
+          }
+        />
+        {policy === 'threshold' && (
+          <TextField
+            label="Number of branches"
+            type="number"
+            value={configuration['count']}
+            onChange={(value) => set('count', value === '' ? undefined : Number(value))}
+          />
+        )}
+        <p className="wfe-hint">The branches still open are cancelled when the join continues.</p>
+      </>
+    );
+  }
+
+  if (type === 'core.parallel') {
+    return (
+      <>
+        <h3>Parallel split</h3>
+        <p className="wfe-hint">Starts every connected branch at once. All branches must meet at one join.</p>
+      </>
+    );
+  }
+
   return <h3>{node.data.label}</h3>;
 }
 
@@ -173,6 +215,15 @@ function EdgeFields({ edge, edgeSource, onEdgeChange, onValidityChange }: Proper
   const outcomes = Array.isArray(sourceConfiguration['outcomes']) ? sourceConfiguration['outcomes'].map(String) : [];
   const typeOptions = TRANSITION_TYPES.some(([value]) => value === type) ? TRANSITION_TYPES : [...TRANSITION_TYPES, [type, type] as [string, string]];
   const maxIterations = configuration['max_iterations'];
+
+  if (type === 'parallel') {
+    return (
+      <>
+        <h3>Parallel branch</h3>
+        <p className="wfe-hint">A branch of a parallel split; it has no conditions.</p>
+      </>
+    );
+  }
 
   return (
     <>

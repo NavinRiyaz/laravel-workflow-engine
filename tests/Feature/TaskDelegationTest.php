@@ -157,9 +157,9 @@ it('reports delegates and counts approvals by seat', function (): void {
 
     $view = app(WorkflowInstanceReader::class)->find($task['instanceId']);
 
-    expect($view->assignees())->toBe(['clerk:2', 'deputy:1'])
-        ->and($view->onBehalfOf())->toBe(['deputy:1' => 'clerk:1'])
-        ->and($view->approvals())->toBe(['required' => 2, 'received' => 0]);
+    expect($view->waitingTasks()[0]->assignees)->toBe(['clerk:2', 'deputy:1'])
+        ->and($view->waitingTasks()[0]->onBehalfOf)->toBe(['deputy:1' => 'clerk:1'])
+        ->and($view->waitingTasks()[0]->approvals)->toBe(['required' => 2, 'received' => 0]);
 });
 
 it('refuses moves on a task that is not waiting', function (): void {

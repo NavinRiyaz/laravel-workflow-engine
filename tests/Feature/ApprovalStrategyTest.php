@@ -111,11 +111,11 @@ it('reports approval progress for a multi-approval task', function (): void {
     $task = startCommitteeTask(['strategy' => 'threshold', 'outcome' => 'approved', 'count' => 2], ['1', '2', '3']);
     $reader = app(WorkflowInstanceReader::class);
 
-    expect($reader->find($task['instanceId'])?->approvals())->toBe(['required' => 2, 'received' => 0]);
+    expect($reader->find($task['instanceId'])?->waitingTasks()[0]->approvals)->toBe(['required' => 2, 'received' => 0]);
 
     app(WorkflowExecutionService::class)->completeHumanTask($task['instanceId'], 'approved', '2');
 
     $view = $reader->find($task['instanceId']);
-    expect($view?->approvals())->toBe(['required' => 2, 'received' => 1])
-        ->and($view?->assignees())->toBe(['1', '3']);
+    expect($view?->waitingTasks()[0]->approvals)->toBe(['required' => 2, 'received' => 1])
+        ->and($view?->waitingTasks()[0]->assignees)->toBe(['1', '3']);
 });

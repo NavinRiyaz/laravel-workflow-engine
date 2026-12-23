@@ -73,7 +73,7 @@ function startReviewChain(array $clerks, array $directors, ?array $rules, ?strin
 
 function waitingAssignees(PublicId $instanceId): array
 {
-    return app(WorkflowInstanceReader::class)->find($instanceId)->assignees();
+    return app(WorkflowInstanceReader::class)->find($instanceId)->waitingTasks()[0]->assignees ?? [];
 }
 
 it('records who started the workflow as the actor of its start', function (): void {

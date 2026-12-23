@@ -39,7 +39,8 @@ export interface Instance {
   subject_type: string;
   subject_id: string;
   status: InstanceStatus;
-  waiting_task: WaitingTask | null;
+  /** The tasks the workflow waits at; several while parallel branches wait. */
+  waiting_tasks: WaitingTask[];
   started_at: string;
   updated_at: string;
 }

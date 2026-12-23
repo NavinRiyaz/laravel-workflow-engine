@@ -6,6 +6,7 @@ namespace NavinPrakash\LaravelWorkflow\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use NavinPrakash\LaravelWorkflow\Application\DTOs\WaitingTaskView;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\WorkflowInstanceView;
 
 final class InstanceResource extends JsonResource
@@ -22,7 +23,6 @@ final class InstanceResource extends JsonResource
     {
         /** @var WorkflowInstanceView $instance */
         $instance = $this->resource;
-        $waitingNodeId = $instance->waitingNodeId();
         // The actor is the logged-in user's ID, as in the controllers (ADR-077).
         $actor = (string) $request->user()?->getAuthIdentifier();
 
@@ -33,16 +33,16 @@ final class InstanceResource extends JsonResource
             'subject_type' => $instance->subjectType(),
             'subject_id' => $instance->subjectId(),
             'status' => $instance->status()->value,
-            'waiting_task' => $waitingNodeId === null ? null : [
-                'node_id' => $waitingNodeId->toString(),
-                'title' => $instance->waitingTaskTitle(),
-                'outcomes' => $instance->outcomes(),
-                'assignees' => $instance->assignees(),
-                'assigned_to_me' => $actor !== '' && in_array($actor, $instance->assignees(), true),
-                'approvals' => $instance->approvals(),
-                'on_behalf_of' => $instance->onBehalfOf()[$actor] ?? null,
-                'delegated_by_me' => $actor !== '' && in_array($actor, $instance->onBehalfOf(), true),
-            ],
+            'waiting_tasks' => array_map(fn (WaitingTaskView $task): array => [
+                'node_id' => $task->nodeId->toString(),
+                'title' => $task->title,
+                'outcomes' => $task->outcomes,
+                'assignees' => $task->assignees,
+                'assigned_to_me' => $actor !== '' && in_array($actor, $task->assignees, true),
+                'approvals' => $task->approvals,
+                'on_behalf_of' => $task->onBehalfOf[$actor] ?? null,
+                'delegated_by_me' => $actor !== '' && in_array($actor, $task->onBehalfOf, true),
+            ], $instance->waitingTasks()),
             'started_at' => $instance->startedAt()->format(DATE_ATOM),
             'updated_at' => $instance->updatedAt()->format(DATE_ATOM),
         ];

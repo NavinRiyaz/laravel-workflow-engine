@@ -8,6 +8,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowInstanceReader;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\WorkflowInstanceView;
@@ -79,7 +80,7 @@ final readonly class InstanceController
         $input = $request->validate(['outcome' => ['required', 'string', 'max:100']]);
         $view = $this->authorizedInstance('workflow.decide', $instance);
 
-        $this->executions->completeHumanTask($view->id(), $input['outcome'], $this->actor($request));
+        $this->executions->completeHumanTask($view->id(), $input['outcome'], $this->actor($request), $this->taskNodeId($request));
 
         return $this->instanceResponse($view->id());
     }
@@ -89,7 +90,7 @@ final readonly class InstanceController
         $input = $request->validate(['reason' => ['required', 'string', 'max:1000']]);
         $view = $this->authorizedInstance('workflow.decide', $instance);
 
-        $this->executions->returnForClarification($view->id(), $this->actor($request), $input['reason']);
+        $this->executions->returnForClarification($view->id(), $this->actor($request), $input['reason'], $this->taskNodeId($request));
 
         return $this->instanceResponse($view->id());
     }
@@ -112,7 +113,7 @@ final readonly class InstanceController
         ]);
         $view = $this->authorizedInstance('workflow.reassign', $instance);
 
-        $this->executions->reassignTask($view->id(), $input['from'], $input['to'], $this->actor($request), $input['reason']);
+        $this->executions->reassignTask($view->id(), $input['from'], $input['to'], $this->actor($request), $input['reason'], $this->taskNodeId($request));
 
         return $this->instanceResponse($view->id());
     }
@@ -125,7 +126,7 @@ final readonly class InstanceController
         ]);
         $view = $this->authorizedInstance('workflow.reassign', $instance);
 
-        $this->executions->addAssignee($view->id(), $input['assignee'], $this->actor($request), $input['reason']);
+        $this->executions->addAssignee($view->id(), $input['assignee'], $this->actor($request), $input['reason'], $this->taskNodeId($request));
 
         return $this->instanceResponse($view->id());
     }
@@ -141,7 +142,7 @@ final readonly class InstanceController
         // The gate also receives the delegate, so hosts decide who may act for whom.
         $this->gate->authorize('workflow.delegate', [new WorkflowSubject($view->subjectType(), $view->subjectId()), $input['to']]);
 
-        $this->executions->delegateTask($view->id(), $this->actor($request), $input['to'], $input['reason']);
+        $this->executions->delegateTask($view->id(), $this->actor($request), $input['to'], $input['reason'], $this->taskNodeId($request));
 
         return $this->instanceResponse($view->id());
     }
@@ -150,7 +151,7 @@ final readonly class InstanceController
     {
         $view = $this->authorizedInstance('workflow.decide', $instance);
 
-        $this->executions->revokeDelegation($view->id(), $this->actor($request));
+        $this->executions->revokeDelegation($view->id(), $this->actor($request), $this->taskNodeId($request));
 
         return $this->instanceResponse($view->id());
     }
@@ -190,6 +191,25 @@ final readonly class InstanceController
     private function instanceResponse(PublicId $instanceId): JsonResponse
     {
         return new InstanceResource($this->find($instanceId->toString()))->response();
+    }
+
+    /**
+     * The task to act on, needed while parallel branches wait at several
+     * tasks (ADR-084).
+     */
+    private function taskNodeId(Request $request): ?PublicId
+    {
+        $nodeId = $request->input('node_id');
+
+        if ($nodeId === null) {
+            return null;
+        }
+
+        try {
+            return PublicId::fromString(is_string($nodeId) ? $nodeId : '');
+        } catch (InvalidArgumentException) {
+            throw ValidationException::withMessages(['node_id' => 'The node id must be a task ID.']);
+        }
     }
 
     private function actor(Request $request): string

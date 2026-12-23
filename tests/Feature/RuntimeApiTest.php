@@ -49,11 +49,11 @@ it('starts a workflow, lists the task and completes it', function (): void {
         ->assertJsonPath('data.workflow_key', 'licence_application')
         ->assertJsonPath('data.version_number', 1)
         ->assertJsonPath('data.status', 'waiting')
-        ->assertJsonPath('data.waiting_task.title', 'Clerk review')
-        ->assertJsonPath('data.waiting_task.outcomes', ['approved', 'rejected'])
-        ->assertJsonPath('data.waiting_task.assignees', ['42'])
-        ->assertJsonPath('data.waiting_task.assigned_to_me', true)
-        ->assertJsonPath('data.waiting_task.approvals', null)
+        ->assertJsonPath('data.waiting_tasks.0.title', 'Clerk review')
+        ->assertJsonPath('data.waiting_tasks.0.outcomes', ['approved', 'rejected'])
+        ->assertJsonPath('data.waiting_tasks.0.assignees', ['42'])
+        ->assertJsonPath('data.waiting_tasks.0.assigned_to_me', true)
+        ->assertJsonPath('data.waiting_tasks.0.approvals', null)
         ->json('data');
 
     $this->getJson(API.'/tasks')
@@ -71,7 +71,7 @@ it('starts a workflow, lists the task and completes it', function (): void {
     $this->postJson(API."/instances/{$started['id']}/complete", ['outcome' => 'approved'])
         ->assertOk()
         ->assertJsonPath('data.status', 'completed')
-        ->assertJsonPath('data.waiting_task', null);
+        ->assertJsonPath('data.waiting_tasks', []);
 
     $this->getJson(API.'/tasks')->assertJsonCount(0, 'data');
 
@@ -98,8 +98,8 @@ it('tells a user who is not assigned that the task is not theirs', function (): 
 
     $this->getJson(API."/instances/{$instanceId}")
         ->assertOk()
-        ->assertJsonPath('data.waiting_task.assignees', ['42'])
-        ->assertJsonPath('data.waiting_task.assigned_to_me', false);
+        ->assertJsonPath('data.waiting_tasks.0.assignees', ['42'])
+        ->assertJsonPath('data.waiting_tasks.0.assigned_to_me', false);
 });
 
 it('returns a task for clarification and resubmits it to the same officer', function (): void {
@@ -110,12 +110,12 @@ it('returns a task for clarification and resubmits it to the same officer', func
     $this->postJson(API."/instances/{$instanceId}/return", ['reason' => 'Attach the site plan.'])
         ->assertOk()
         ->assertJsonPath('data.status', 'returned')
-        ->assertJsonPath('data.waiting_task', null);
+        ->assertJsonPath('data.waiting_tasks', []);
 
     $this->postJson(API."/instances/{$instanceId}/resubmit")
         ->assertOk()
         ->assertJsonPath('data.status', 'waiting')
-        ->assertJsonPath('data.waiting_task.assignees', ['42']);
+        ->assertJsonPath('data.waiting_tasks.0.assignees', ['42']);
 });
 
 it('cancels a workflow once and refuses to cancel a finished one', function (): void {
@@ -249,24 +249,24 @@ it('delegates a task and takes it back', function (): void {
 
     $this->postJson(API."/instances/{$instanceId}/delegate", ['to' => '7', 'reason' => 'On leave'])
         ->assertOk()
-        ->assertJsonPath('data.waiting_task.assignees', ['7'])
-        ->assertJsonPath('data.waiting_task.assigned_to_me', false)
-        ->assertJsonPath('data.waiting_task.delegated_by_me', true);
+        ->assertJsonPath('data.waiting_tasks.0.assignees', ['7'])
+        ->assertJsonPath('data.waiting_tasks.0.assigned_to_me', false)
+        ->assertJsonPath('data.waiting_tasks.0.delegated_by_me', true);
 
     actingAsUser($this, 7);
 
     $this->getJson(API.'/tasks')->assertJsonPath('data.0.on_behalf_of', '42');
     $this->getJson(API."/instances/{$instanceId}")
-        ->assertJsonPath('data.waiting_task.assigned_to_me', true)
-        ->assertJsonPath('data.waiting_task.on_behalf_of', '42')
-        ->assertJsonPath('data.waiting_task.delegated_by_me', false);
+        ->assertJsonPath('data.waiting_tasks.0.assigned_to_me', true)
+        ->assertJsonPath('data.waiting_tasks.0.on_behalf_of', '42')
+        ->assertJsonPath('data.waiting_tasks.0.delegated_by_me', false);
 
     actingAsUser($this, 42);
 
     $this->postJson(API."/instances/{$instanceId}/take-back")
         ->assertOk()
-        ->assertJsonPath('data.waiting_task.assignees', ['42'])
-        ->assertJsonPath('data.waiting_task.delegated_by_me', false);
+        ->assertJsonPath('data.waiting_tasks.0.assignees', ['42'])
+        ->assertJsonPath('data.waiting_tasks.0.delegated_by_me', false);
 
     $this->postJson(API."/instances/{$instanceId}/take-back")
         ->assertConflict()
@@ -286,11 +286,11 @@ it('lets an administrator reassign a task and add an assignee', function (): voi
 
     $this->postJson(API."/instances/{$instanceId}/reassign", ['from' => '42', 'to' => '7', 'reason' => 'On leave'])
         ->assertOk()
-        ->assertJsonPath('data.waiting_task.assignees', ['7']);
+        ->assertJsonPath('data.waiting_tasks.0.assignees', ['7']);
 
     $this->postJson(API."/instances/{$instanceId}/assignees", ['assignee' => '9', 'reason' => 'Second reviewer'])
         ->assertOk()
-        ->assertJsonPath('data.waiting_task.assignees', ['7', '9']);
+        ->assertJsonPath('data.waiting_tasks.0.assignees', ['7', '9']);
 
     $this->postJson(API."/instances/{$instanceId}/reassign", ['from' => '42', 'to' => '5', 'reason' => 'Again'])
         ->assertConflict()

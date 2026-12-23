@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ActionHandler;
@@ -286,4 +287,43 @@ it('cancels every branch when the workflow is cancelled', function (): void {
     $this->service->cancel($workflow['instanceId'], 'admin:1', 'Withdrawn');
 
     expect(tokenStatuses($workflow['instanceId']))->toBe(['cancelled' => 3]);
+});
+
+it('lists every waiting task through the API and needs the task to act on', function (): void {
+    allowWorkflowAbilities('workflow.inspect', 'workflow.decide');
+    $workflow = startParallelWorkflow(['user:1', 'user:2']);
+    $url = API.'/instances/'.$workflow['instanceId']->toString();
+    $this->actingAs((new User)->forceFill(['id' => 1]));
+
+    $this->getJson($url)
+        ->assertOk()
+        ->assertJsonCount(2, 'data.waiting_tasks')
+        ->assertJsonPath('data.waiting_tasks.0.node_id', $workflow['tasks']['1']->toString())
+        ->assertJsonPath('data.waiting_tasks.0.assigned_to_me', true)
+        ->assertJsonPath('data.waiting_tasks.1.assigned_to_me', false);
+
+    $this->postJson($url.'/complete', ['outcome' => 'done'])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'task_not_specified');
+
+    $this->postJson($url.'/complete', ['outcome' => 'done', 'node_id' => 'not-an-id'])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'validation_failed');
+
+    $this->postJson($url.'/complete', ['outcome' => 'done', 'node_id' => $workflow['tasks']['1']->toString()])
+        ->assertOk()
+        ->assertJsonCount(1, 'data.waiting_tasks')
+        ->assertJsonPath('data.waiting_tasks.0.node_id', $workflow['tasks']['2']->toString());
+});
+
+it('shows no tasks while a branch is returned', function (): void {
+    allowWorkflowAbilities('workflow.inspect');
+    $workflow = startParallelWorkflow(['user:1', 'user:2']);
+    $this->service->returnForClarification($workflow['instanceId'], '1', 'Attach the drawings.', $workflow['tasks']['1']);
+    $this->actingAs((new User)->forceFill(['id' => 2]));
+
+    $this->getJson(API.'/instances/'.$workflow['instanceId']->toString())
+        ->assertOk()
+        ->assertJsonPath('data.status', 'returned')
+        ->assertJsonPath('data.waiting_tasks', []);
 });

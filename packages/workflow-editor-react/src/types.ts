@@ -3,7 +3,7 @@
  * The backend decides all workflow behavior; these types only describe data.
  */
 
-export type NodeType = 'core.start' | 'core.human_task' | 'core.action' | 'core.end';
+export type NodeType = 'core.start' | 'core.human_task' | 'core.action' | 'core.end' | 'core.parallel' | 'core.join';
 
 export type TransitionType = 'exclusive' | 'inclusive' | 'parallel' | 'default';
 

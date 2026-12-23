@@ -63,14 +63,14 @@ describe('instance calls', () => {
     const fetchMock = stubFetch(() => json({ data: instance() }));
     const client = createApiClient('/api');
 
-    await client.complete('i 1', 'approved');
-    await client.returnTask('i 1', 'Why?');
+    await client.complete('i 1', 'review', 'approved');
+    await client.returnTask('i 1', 'review', 'Why?');
     await client.resubmit('i 1');
     await client.cancel('i 1', 'Withdrawn.');
 
     expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method, init.body])).toEqual([
-      ['/api/instances/i%201/complete', 'POST', '{"outcome":"approved"}'],
-      ['/api/instances/i%201/return', 'POST', '{"reason":"Why?"}'],
+      ['/api/instances/i%201/complete', 'POST', '{"node_id":"review","outcome":"approved"}'],
+      ['/api/instances/i%201/return', 'POST', '{"node_id":"review","reason":"Why?"}'],
       ['/api/instances/i%201/resubmit', 'POST', undefined],
       ['/api/instances/i%201/cancel', 'POST', '{"reason":"Withdrawn."}'],
     ]);

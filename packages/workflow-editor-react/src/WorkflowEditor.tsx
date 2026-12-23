@@ -148,7 +148,9 @@ function Editor({ client, initialVersion, layout, onReload }: EditorProps) {
     const source = nodes.find((node) => node.id === connection.source)?.data.workflowNode;
     const outcome = unusedOutcome(source, fromFlow(nodes, edges).transitions);
     const configuration = outcome === undefined ? {} : { outcome };
-    const edge = flowEdge({ id: uuidv7(), source: connection.source, target: connection.target, type: 'exclusive', configuration });
+    // Every connection of a parallel split starts a branch (ADR-084).
+    const type: TransitionType = source?.type === 'core.parallel' ? 'parallel' : 'exclusive';
+    const edge = flowEdge({ id: uuidv7(), source: connection.source, target: connection.target, type, configuration });
     setEdges((current) => [...current, edge]);
     setDirty(true);
   }

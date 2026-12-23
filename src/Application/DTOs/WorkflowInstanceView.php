@@ -14,10 +14,7 @@ use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 final readonly class WorkflowInstanceView
 {
     /**
-     * @param  list<string>  $outcomes  Outcomes of the waiting human task.
-     * @param  list<string>  $assignees  Active assignees of the waiting human task.
-     * @param  array{required: int, received: int}|null  $approvals  Votes of a multi-approval task.
-     * @param  array<string, string>  $onBehalfOf  Active delegates of the waiting task => the assignee each acts for.
+     * @param  list<WaitingTaskView>  $waitingTasks  Human tasks the workflow waits at.
      */
     public function __construct(
         private PublicId $id,
@@ -26,12 +23,7 @@ final readonly class WorkflowInstanceView
         private string $subjectType,
         private string $subjectId,
         private WorkflowInstanceStatus $status,
-        private ?PublicId $waitingNodeId,
-        private ?string $waitingTaskTitle,
-        private array $outcomes,
-        private array $assignees,
-        private ?array $approvals,
-        private array $onBehalfOf,
+        private array $waitingTasks,
         private DateTimeImmutable $startedAt,
         private DateTimeImmutable $updatedAt,
     ) {}
@@ -67,48 +59,13 @@ final readonly class WorkflowInstanceView
     }
 
     /**
-     * The human task the workflow waits at, if any.
+     * The human tasks the workflow waits at; several in parallel branches.
+     *
+     * @return list<WaitingTaskView>
      */
-    public function waitingNodeId(): ?PublicId
+    public function waitingTasks(): array
     {
-        return $this->waitingNodeId;
-    }
-
-    public function waitingTaskTitle(): ?string
-    {
-        return $this->waitingTaskTitle;
-    }
-
-    /**
-     * @return list<string>
-     */
-    public function outcomes(): array
-    {
-        return $this->outcomes;
-    }
-
-    /**
-     * @return list<string>
-     */
-    public function assignees(): array
-    {
-        return $this->assignees;
-    }
-
-    /**
-     * @return array{required: int, received: int}|null
-     */
-    public function approvals(): ?array
-    {
-        return $this->approvals;
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public function onBehalfOf(): array
-    {
-        return $this->onBehalfOf;
+        return $this->waitingTasks;
     }
 
     public function startedAt(): DateTimeImmutable

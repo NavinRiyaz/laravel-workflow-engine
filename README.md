@@ -510,7 +510,7 @@ Gate::define('workflow.delegate', fn ($user, WorkflowSubject $subject, string $d
 | `GET` | `/tasks?limit=&after=` | none | Your own waiting tasks |
 | `POST` | `/workflows/{key}/instances` | start | Start for a record: `{"subject_type", "subject_id", "context"}` |
 | `GET` | `/instances?subject_type=&subject_id=` | inspect | The workflows of one record, newest first |
-| `GET` | `/instances/{id}` | inspect | Status and the waiting task: `title`, `outcomes`, `assignees`, `assigned_to_me`, `approvals`, `on_behalf_of` and `delegated_by_me` |
+| `GET` | `/instances/{id}` | inspect | Status and `waiting_tasks`, a list (several while parallel branches wait): `node_id`, `title`, `outcomes`, `assignees`, `assigned_to_me`, `approvals`, `on_behalf_of` and `delegated_by_me` |
 | `GET` | `/instances/{id}/history` | inspect | The audit trail, oldest first |
 | `POST` | `/instances/{id}/complete` | decide | `{"outcome"}` |
 | `POST` | `/instances/{id}/return` | decide | `{"reason"}` |
@@ -520,6 +520,9 @@ Gate::define('workflow.delegate', fn ($user, WorkflowSubject $subject, string $d
 | `POST` | `/instances/{id}/assignees` | reassign | Add an assignee: `{"assignee", "reason"}` |
 | `POST` | `/instances/{id}/delegate` | delegate | Hand your own task over: `{"to", "reason"}` |
 | `POST` | `/instances/{id}/take-back` | decide | Take back a task you delegated |
+
+Every task route also accepts `"node_id"`, the task to act on. It is
+required while several tasks wait (`422 task_not_specified`).
 
 Starting uses the workflow's latest published version and runs it until
 it waits or ends, within the request. Deciding also requires that the user
@@ -547,7 +550,7 @@ generated one):
 | `workflow_not_found`, `workflow_version_not_found`, `workflow_instance_not_found`, `not_found` | 404 |
 | `workflow_key_taken`, `workflow_retired`, `draft_already_exists`, `workflow_version_not_draft`, `workflow_version_conflict` | 409 |
 | `no_published_version`, `task_not_waiting`, `workflow_not_returned`, `loop_limit_reached`, `workflow_instance_conflict`, `workflow_finished`, `assignment_conflict` | 409 |
-| `invalid_workflow_graph`, `unknown_action`, `invalid_outcome`, `invalid_layout`, `validation_failed` (with `errors`) | 422 |
+| `invalid_workflow_graph`, `unknown_action`, `invalid_outcome`, `invalid_layout`, `task_not_specified`, `validation_failed` (with `errors`) | 422 |
 
 To serve the API from your own controllers instead, set `routes.enabled`
 to `false` and call the use cases in `Application\UseCases` directly.

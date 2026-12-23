@@ -1353,6 +1353,10 @@ instance aggregate.
   several tasks wait (`HumanTaskNotSpecified`).
 - Branches always cancel after `any` or `threshold`; letting them finish is
   left for a later decision.
+- Instance responses replace `waiting_task` with `waiting_tasks`, a list
+  (empty while the workflow is not waiting), and every task route accepts
+  an optional `node_id` (422 `task_not_specified` when it is needed). This
+  amends the response shape of ADR-078, ADR-080 and ADR-081.
 
 ## 12. Decisions requiring future review
 

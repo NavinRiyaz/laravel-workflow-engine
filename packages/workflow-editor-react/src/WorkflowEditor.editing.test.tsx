@@ -198,6 +198,29 @@ describe('editing a draft', () => {
     });
   });
 
+  it('adds a parallel split and a join that waits for a number of branches', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    await user.click(button('+ Parallel split'));
+    expect(screen.getByText('Starts every connected branch at once. All branches must meet at one join.')).toBeDefined();
+
+    await user.click(button('+ Join'));
+    await user.selectOptions(screen.getByLabelText('Continue after'), 'threshold');
+    await user.clear(screen.getByLabelText('Number of branches'));
+    await user.type(screen.getByLabelText('Number of branches'), '3');
+
+    expect(screen.getByText('Join: 3 branches')).toBeDefined();
+
+    await user.click(button('Save'));
+    await screen.findByText('Saved.');
+    const graph = calls.find((call) => call.url.endsWith('/graph'))?.body as { nodes: Array<{ type: string; configuration: unknown }> };
+    expect(graph.nodes.slice(-2)).toEqual([
+      expect.objectContaining({ type: 'core.parallel', configuration: {} }),
+      expect.objectContaining({ type: 'core.join', configuration: { policy: 'threshold', count: 3 } }),
+    ]);
+  });
+
   it('deletes the selected node', async () => {
     stubApi(reviewVersion());
     const user = await openEditor();
