@@ -1431,6 +1431,47 @@ schema and reserve `public` for Laravel's own tables.
 - `migrate:fresh` and `db:wipe` only clear schemas on the connection's
   `search_path`, so hosts add the workflow schema there.
 
+### ADR-088 — Roles from the host's tables
+
+**Status:** Accepted (extends ADR-074)
+
+Hosts already keep roles in their own tables, and designers should pick
+roles by name instead of typing JSON.
+
+- The `roles` config names the host's roles table, its id column (saved in
+  workflows) and its label column, and optionally a members table with its
+  user and role columns. Names are validated identifiers; a table may be
+  schema-qualified. The package never creates or changes these tables.
+- Workflows store the role's id, as the user chose: role names differ
+  between projects, the designer shows the label. Role ids must therefore
+  be the same in every environment where a workflow is used.
+- `RoleDirectory` lists the roles (`GET /roles`, `workflow.edit` gate,
+  `meta.configured` false without a table). Publishing refuses a role
+  target whose id is not in the table.
+- With a members table the default resolver assigns a role task to every
+  linked user; otherwise "role" targets still need the host's own
+  resolver, which always takes precedence (e.g. jurisdiction).
+- `workflow:install` asks for the tables and columns, checks that they
+  exist, and saves them in `.env`. Without a roles table it assigns people
+  only.
+- spatie/laravel-permission support is a later decision.
+
+### ADR-089 — Decision node
+
+**Status:** Accepted
+
+Human task transitions route by outcome only, so choosing a path by data
+right after a task (e.g. by water spread area after SDLC) needed a
+duplicated task or a dummy action.
+
+- `core.decision` does no work: it completes at once and follows its
+  outgoing transitions with the existing condition rules (ADR-061).
+- A decision needs at least one conditional transition and exactly one
+  fallback, so it can never get stuck; `transition.followed` records the
+  conditions it evaluated.
+- The designer offers it in the palette; conditions stay in the JSON box on
+  each connection.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

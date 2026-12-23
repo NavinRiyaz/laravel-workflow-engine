@@ -20,7 +20,7 @@ import { unusedOutcome } from './editor/configuration';
 import { PropertiesPanel } from './editor/PropertiesPanel';
 import { Toolbar } from './editor/Toolbar';
 import { uuidv7 } from './ids';
-import type { Configuration, NodeType, TransitionType, WorkflowLayout, WorkflowVersion } from './types';
+import type { Configuration, NodeType, RoleOption, TransitionType, WorkflowLayout, WorkflowVersion } from './types';
 
 export interface WorkflowEditorProps {
   /** The package API base URL, e.g. "/api/workflow/v1". */
@@ -32,7 +32,7 @@ export interface WorkflowEditorProps {
 type LoadState =
   | { status: 'loading' }
   | { status: 'failed'; message: string }
-  | { status: 'loaded'; version: WorkflowVersion; layout: WorkflowLayout };
+  | { status: 'loaded'; version: WorkflowVersion; layout: WorkflowLayout; roles: RoleOption[] | null };
 
 /**
  * Edits a draft workflow version on a canvas; published and retired
@@ -47,10 +47,11 @@ export function WorkflowEditor({ apiBaseUrl, versionId }: WorkflowEditorProps) {
     let cancelled = false;
     setState({ status: 'loading' });
 
-    Promise.all([client.getVersion(versionId), client.getLayout(versionId)])
-      .then(([version, layout]) => {
+    // Without a roles list (none configured, or an older backend) assignees are typed.
+    Promise.all([client.getVersion(versionId), client.getLayout(versionId), client.listRoles().catch(() => null)])
+      .then(([version, layout, roles]) => {
         if (!cancelled) {
-          setState({ status: 'loaded', version, layout });
+          setState({ status: 'loaded', version, layout, roles });
         }
       })
       .catch((error: unknown) => {
@@ -85,6 +86,7 @@ export function WorkflowEditor({ apiBaseUrl, versionId }: WorkflowEditorProps) {
         client={client}
         initialVersion={state.version}
         layout={state.layout}
+        roles={state.roles}
         onReload={() => setLoadCount((count) => count + 1)}
       />
     </ReactFlowProvider>
@@ -95,12 +97,13 @@ interface EditorProps {
   client: ApiClient;
   initialVersion: WorkflowVersion;
   layout: WorkflowLayout;
+  roles: RoleOption[] | null;
   onReload: () => void;
 }
 
 type Message = { kind: 'success' | 'error'; text: string; conflict?: boolean };
 
-function Editor({ client, initialVersion, layout, onReload }: EditorProps) {
+function Editor({ client, initialVersion, layout, roles, onReload }: EditorProps) {
   const initial = useMemo(() => toFlow(initialVersion, layout), [initialVersion, layout]);
   const [nodes, setNodes, applyNodeChanges] = useNodesState<Node<NodeData>>(initial.nodes);
   const [edges, setEdges, applyEdgeChanges] = useEdgesState<Edge<EdgeData>>(initial.edges);
@@ -320,6 +323,7 @@ function Editor({ client, initialVersion, layout, onReload }: EditorProps) {
           edgeSource={edgeSource}
           readOnly={readOnly}
           humanTasks={humanTasks}
+          roles={roles}
           onNodeChange={changeNode}
           onEdgeChange={changeEdge}
           onDelete={deleteSelected}

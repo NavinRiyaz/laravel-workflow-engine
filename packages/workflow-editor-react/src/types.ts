@@ -3,7 +3,7 @@
  * The backend decides all workflow behavior; these types only describe data.
  */
 
-export type NodeType = 'core.start' | 'core.human_task' | 'core.action' | 'core.end' | 'core.parallel' | 'core.join';
+export type NodeType = 'core.start' | 'core.human_task' | 'core.action' | 'core.end' | 'core.parallel' | 'core.join' | 'core.decision';
 
 export type TransitionType = 'exclusive' | 'inclusive' | 'parallel' | 'default';
 
@@ -79,4 +79,10 @@ export interface Problem {
   code: string;
   correlation_id?: string;
   errors?: Record<string, string[]>;
+}
+
+/** A role from the host's roles table, offered as an assignee (ADR-088). */
+export interface RoleOption {
+  id: string;
+  label: string;
 }

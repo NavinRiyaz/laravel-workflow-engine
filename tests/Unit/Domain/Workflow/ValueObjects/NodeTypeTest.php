@@ -13,6 +13,7 @@ it('creates each core node type from its identifier', function (string $value): 
     'end' => 'core.end',
     'parallel split' => 'core.parallel',
     'join' => 'core.join',
+    'decision' => 'core.decision',
 ]);
 
 it('rejects node types that are not core node types', function (string $value): void {
@@ -32,7 +33,8 @@ it('creates the core node types through named constructors', function (): void {
         ->and(NodeType::action()->value())->toBe('core.action')
         ->and(NodeType::end()->value())->toBe('core.end')
         ->and(NodeType::parallel()->value())->toBe('core.parallel')
-        ->and(NodeType::join()->value())->toBe('core.join');
+        ->and(NodeType::join()->value())->toBe('core.join')
+        ->and(NodeType::decision()->value())->toBe('core.decision');
 });
 
 it('classifies each core node type', function (): void {
@@ -45,7 +47,9 @@ it('classifies each core node type', function (): void {
         ->and(NodeType::start()->isEnd())->toBeFalse()
         ->and(NodeType::parallel()->isParallel())->toBeTrue()
         ->and(NodeType::join()->isJoin())->toBeTrue()
-        ->and(NodeType::join()->isParallel())->toBeFalse();
+        ->and(NodeType::join()->isParallel())->toBeFalse()
+        ->and(NodeType::decision()->isDecision())->toBeTrue()
+        ->and(NodeType::start()->isDecision())->toBeFalse();
 });
 
 it('compares node types by value', function (): void {

@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyLayout, reviewVersion } from './test/fixtures';
-import type { WorkflowVersion } from './types';
+import type { RoleOption, WorkflowVersion } from './types';
 import { WorkflowEditor } from './WorkflowEditor';
 
 interface Call {
@@ -12,6 +12,8 @@ interface Call {
 }
 
 let calls: Call[];
+/** What GET /roles returns; null means the host keeps no roles table. */
+let roles: RoleOption[] | null = null;
 
 /** A fake API: GETs return the fixtures; writes return the given responses. */
 function stubApi(version: WorkflowVersion, writes: Record<string, [number, unknown]> = {}): void {
@@ -20,6 +22,10 @@ function stubApi(version: WorkflowVersion, writes: Record<string, [number, unkno
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
     calls.push({ method, url, body: init.body === undefined ? undefined : JSON.parse(String(init.body)) });
+
+    if (method === 'GET' && url.endsWith('/roles')) {
+      return new Response(JSON.stringify({ data: roles ?? [], meta: { configured: roles !== null } }), { status: 200 });
+    }
 
     if (method === 'GET') {
       const body = url.endsWith('/layout') ? emptyLayout() : version;
@@ -44,6 +50,7 @@ async function openEditor(version = reviewVersion()) {
 const button = (name: string) => screen.getByRole('button', { name });
 
 beforeEach(() => {
+  roles = null;
   vi.stubGlobal('confirm', vi.fn(() => true));
 });
 
@@ -109,22 +116,43 @@ describe('editing a draft', () => {
     expect((graphSaves[1]?.body as { revision: number }).revision).toBe(7);
   });
 
-  it('blocks saving while a JSON box holds invalid JSON', async () => {
+  it('assigns a role chosen by name and saves its id', async () => {
+    roles = [
+      { id: '5', label: 'DLC Officer' },
+      { id: '3', label: 'SDLC Officer' },
+    ];
     stubApi(reviewVersion());
     const user = await openEditor();
 
     await user.click(button('+ Human task'));
-    const assignees = screen.getByLabelText('Assignees (JSON)');
-    await user.click(assignees);
-    await user.paste('[{"type": "role"');
+    await user.click(button('Add assignee'));
+    await user.selectOptions(screen.getByLabelText('Assignee 1 role'), 'SDLC Officer');
+    await user.click(button('Add assignee'));
+    await user.selectOptions(screen.getByLabelText('Assignee 2 type'), 'user');
+    await user.type(screen.getByLabelText('Assignee 2 user ID'), '42');
+    await user.click(button('Save'));
+    await screen.findByText('Saved.');
 
-    expect(screen.getByText('This is not valid JSON.')).toBeDefined();
-    expect(button('Save').hasAttribute('disabled')).toBe(true);
+    const saved = (calls.find((call) => call.url.endsWith('/graph'))?.body as { nodes: Array<{ configuration: Record<string, unknown> }> }).nodes;
+    expect(saved[saved.length - 1]?.configuration['assignees']).toEqual([
+      { type: 'role', id: '3' },
+      { type: 'user', id: '42' },
+    ]);
 
-    await user.paste(', "id": "clerk"}]');
+    await user.click(button('Remove assignee 1'));
+    expect(screen.getByLabelText<HTMLInputElement>('Assignee 1 user ID').value).toBe('42');
+  });
 
-    expect(screen.queryByText('This is not valid JSON.')).toBeNull();
-    expect(button('Save').hasAttribute('disabled')).toBe(false);
+  it('types a role id when the host keeps no roles table', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    await user.click(button('+ Human task'));
+    await user.click(button('Add assignee'));
+    await user.selectOptions(screen.getByLabelText('Assignee 1 type'), 'role');
+
+    expect(screen.getByLabelText('Assignee 1 role ID')).toBeDefined();
+    expect(screen.queryByLabelText('Assignee 1 role')).toBeNull();
   });
 
   it('writes human task outcomes as a list', async () => {
@@ -243,6 +271,16 @@ describe('editing a draft', () => {
     expect(cleared[cleared.length - 1]?.configuration).not.toHaveProperty('deadline');
   });
 
+  it('adds a decision that explains how its connections choose a path', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    await user.click(button('+ Decision'));
+
+    expect(screen.getByRole('heading', { name: 'Decision' })).toBeDefined();
+    expect(screen.getByText(/exactly one\s+connection the fallback/)).toBeDefined();
+  });
+
   it('deletes the selected node', async () => {
     stubApi(reviewVersion());
     const user = await openEditor();
@@ -279,7 +317,8 @@ describe('editing a draft', () => {
     await user.click(await screen.findByRole('button', { name: 'Reload' }));
 
     expect(window.confirm).toHaveBeenCalledWith('Reload the saved version? Your unsaved changes will be lost.');
-    await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(4));
+    // Version, layout and roles, loaded once and again after the reload.
+    await waitFor(() => expect(calls.filter((call) => call.method === 'GET')).toHaveLength(6));
     expect(await screen.findByText('Human task')).toBeDefined();
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });

@@ -19,6 +19,7 @@ const PALETTE: Array<[NodeType, string]> = [
   ['core.human_task', 'Human task'],
   ['core.action', 'Action'],
   ['core.end', 'End'],
+  ['core.decision', 'Decision'],
   ['core.parallel', 'Parallel split'],
   ['core.join', 'Join'],
 ];

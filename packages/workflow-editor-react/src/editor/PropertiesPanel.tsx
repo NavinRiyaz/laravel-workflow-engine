@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { EdgeData, NodeData } from '../canvas/toFlow';
-import type { Configuration, TransitionType } from '../types';
+import type { Configuration, RoleOption, TransitionType } from '../types';
+import { AssigneeFields, TargetFields, targetsOf } from './AssigneeFields';
 import { withKey } from './configuration';
 import { CheckboxField, JsonField, ListField, SelectField, TextField } from './fields';
 
@@ -12,6 +13,8 @@ interface PropertiesPanelProps {
   readOnly: boolean;
   /** Every human task of the version, for separation of duties. */
   humanTasks: Array<{ id: string; title: string }>;
+  /** The host's roles, or null when it keeps no roles table (ADR-088). */
+  roles: RoleOption[] | null;
   onNodeChange: (configuration: Configuration) => void;
   onEdgeChange: (type: TransitionType, configuration: Configuration) => void;
   onDelete: () => void;
@@ -70,7 +73,7 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
   );
 }
 
-function NodeFields({ node, humanTasks, onNodeChange, onValidityChange }: PropertiesPanelProps & { node: Node<NodeData> }) {
+function NodeFields({ node, humanTasks, roles, onNodeChange }: PropertiesPanelProps & { node: Node<NodeData> }) {
   const { type, configuration } = node.data.workflowNode;
   const set = (key: string, value: unknown) => onNodeChange(withKey(configuration, key, value));
 
@@ -107,12 +110,7 @@ function NodeFields({ node, humanTasks, onNodeChange, onValidityChange }: Proper
         <TextField label="Title" value={configuration['title']} onChange={(value) => set('title', value)} />
         <DeadlineFields value={configuration['deadline']} onChange={(deadline) => set('deadline', deadline)} />
         <ListField label="Outcomes (comma-separated)" value={configuration['outcomes']} onChange={(value) => set('outcomes', value)} />
-        <JsonField
-          label="Assignees (JSON)"
-          value={configuration['assignees']}
-          onChange={(value) => set('assignees', value)}
-          onValidityChange={(valid) => onValidityChange(`${node.id}:assignees`, valid)}
-        />
+        <AssigneeFields value={configuration['assignees']} roles={roles} onChange={(targets) => set('assignees', targets)} />
         <SelectField
           label="Who must approve"
           value={approval.strategy}
@@ -151,11 +149,11 @@ function NodeFields({ node, humanTasks, onNodeChange, onValidityChange }: Proper
           />
         )}
         {!multiApproval && policy === 'specific_assignee' && (
-          <JsonField
-            label="Specific assignee (JSON)"
-            value={configuration['specific_assignee']}
-            onChange={(value) => set('specific_assignee', value)}
-            onValidityChange={(valid) => onValidityChange(`${node.id}:specific_assignee`, valid)}
+          <TargetFields
+            label="Specific assignee"
+            target={targetsOf([configuration['specific_assignee']])[0] ?? { type: roles === null ? 'user' : 'role', id: '' }}
+            roles={roles}
+            onChange={(target) => set('specific_assignee', target)}
           />
         )}
         <SeparationFields
@@ -190,6 +188,18 @@ function NodeFields({ node, humanTasks, onNodeChange, onValidityChange }: Proper
           />
         )}
         <p className="wfe-hint">The branches still open are cancelled when the join continues.</p>
+      </>
+    );
+  }
+
+  if (type === 'core.decision') {
+    return (
+      <>
+        <h3>Decision</h3>
+        <p className="wfe-hint">
+          Follows the first connection whose condition matches. Give each other connection a condition, and make exactly one
+          connection the fallback for when none matches.
+        </p>
       </>
     );
   }

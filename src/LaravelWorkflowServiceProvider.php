@@ -13,6 +13,7 @@ use NavinPrakash\LaravelWorkflow\Application\Contracts\AssigneeResolver;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\ExecutionRepository;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\IdentifierGenerator;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\RoleDirectory;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\TaskInbox;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowCatalog;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowDefinitionRepository;
@@ -22,6 +23,9 @@ use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowVersionRepository
 use NavinPrakash\LaravelWorkflow\Application\Services\ActionHandlerRegistry;
 use NavinPrakash\LaravelWorkflow\Http\Middleware\AssignCorrelationId;
 use NavinPrakash\LaravelWorkflow\Http\ProblemDetails;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Assignment\RoleTable;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Assignment\TableAssigneeResolver;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Assignment\TableRoleDirectory;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Assignment\UserAssigneeResolver;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Console\CheckDeadlinesCommand;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Console\DispatchOutboxCommand;
@@ -93,11 +97,15 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
             EloquentWorkflowLayoutRepository::class,
         );
 
-        // Hosts bind their own resolver for roles and teams (ADR-074).
-        $this->app->singleton(
-            AssigneeResolver::class,
-            UserAssigneeResolver::class,
-        );
+        // Roles resolve through the configured members table (ADR-088); hosts
+        // bind their own resolver for anything else, e.g. jurisdiction (ADR-074).
+        $this->app->singleton(AssigneeResolver::class, function (): AssigneeResolver {
+            $roles = RoleTable::fromConfig();
+
+            return $roles?->membersTable === null ? new UserAssigneeResolver : new TableAssigneeResolver($roles);
+        });
+
+        $this->app->singleton(RoleDirectory::class, TableRoleDirectory::class);
 
         $this->app->singleton(
             Clock::class,

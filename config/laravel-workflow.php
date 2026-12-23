@@ -77,6 +77,22 @@ return [
         'middleware' => ['web', 'auth'],
     ],
 
+    /*
+     * Roles from your own tables (ADR-088). Leave "table" empty to assign
+     * people only. The designer lists the roles by label and saves the id
+     * column; with a members table, "role" assignees resolve to its users.
+     * Bind your own AssigneeResolver for rules such as jurisdiction.
+     * `php artisan workflow:install` asks for these.
+     */
+    'roles' => [
+        'table' => env('WORKFLOW_ROLES_TABLE'),
+        'id_column' => env('WORKFLOW_ROLES_ID_COLUMN', 'id'),
+        'label_column' => env('WORKFLOW_ROLES_LABEL_COLUMN', 'name'),
+        'members_table' => env('WORKFLOW_ROLE_MEMBERS_TABLE'),
+        'members_user_column' => env('WORKFLOW_ROLE_MEMBERS_USER_COLUMN', 'user_id'),
+        'members_role_column' => env('WORKFLOW_ROLE_MEMBERS_ROLE_COLUMN', 'role_id'),
+    ],
+
     'web' => [
         /*
          * Register the form routes behind the Blade components (ADR-085):

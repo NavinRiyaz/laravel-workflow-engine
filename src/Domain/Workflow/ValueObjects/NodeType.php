@@ -27,6 +27,9 @@ final readonly class NodeType
     /** Waits for the branches of its parallel split (ADR-084). */
     public const JOIN = 'core.join';
 
+    /** Does no work: follows the outgoing transition whose condition matches (ADR-089). */
+    public const DECISION = 'core.decision';
+
     private const SUPPORTED = [
         self::START,
         self::HUMAN_TASK,
@@ -34,6 +37,7 @@ final readonly class NodeType
         self::END,
         self::PARALLEL,
         self::JOIN,
+        self::DECISION,
     ];
 
     public function __construct(
@@ -75,6 +79,16 @@ final readonly class NodeType
     public static function join(): self
     {
         return new self(self::JOIN);
+    }
+
+    public static function decision(): self
+    {
+        return new self(self::DECISION);
+    }
+
+    public function isDecision(): bool
+    {
+        return $this->value === self::DECISION;
     }
 
     public function isParallel(): bool

@@ -105,6 +105,7 @@ final class GraphValidator
         $this->validateHumanTaskTitles($version);
         $this->validateSeparationOfDuties($version);
         $this->validateRouting($version);
+        $this->validateDecisions($version);
 
         return new GraphValidationResult(
             $version->id(),
@@ -402,6 +403,39 @@ final class GraphValidator
                 $node->deadline();
             } elseif (array_key_exists('deadline', $node->configuration())) {
                 throw new DomainException('Only human tasks can have a deadline.');
+            }
+        }
+    }
+
+    /**
+     * A decision chooses between paths, so it needs at least one condition
+     * and exactly one fallback for when none matches (ADR-089). The general
+     * routing rules have already checked the conditions themselves.
+     */
+    private function validateDecisions(WorkflowVersion $version): void
+    {
+        foreach ($version->nodes() as $node) {
+            if (! $node->type()->isDecision()) {
+                continue;
+            }
+
+            $outgoing = array_filter(
+                $version->transitions(),
+                fn (WorkflowTransition $transition): bool => $transition->sourceNodeId()->equals($node->id()),
+            );
+            $fallbacks = array_filter(
+                $outgoing,
+                fn (WorkflowTransition $transition): bool => $transition->type() === TransitionType::Fallback,
+            );
+            $conditional = array_filter(
+                $outgoing,
+                fn (WorkflowTransition $transition): bool => $transition->condition() !== null,
+            );
+
+            if (count($fallbacks) !== 1 || $conditional === []) {
+                throw new DomainException(
+                    'A decision needs at least one conditional transition and exactly one fallback transition.'
+                );
             }
         }
     }

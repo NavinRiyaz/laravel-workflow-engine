@@ -50,7 +50,11 @@ it('runs the migrations without schema questions outside PostgreSQL', function (
     }
 
     $this->artisan('workflow:install')
-        ->expectsOutputToContain('Workflow tables will be named like workflow_instances.')
+        ->expectsChoice('Do workflows assign tasks to roles from one of your tables?', 'none', [
+            'table' => 'Yes, from my roles table',
+            'none' => 'No, assign people only',
+        ])
+        ->expectsOutputToContain('Workflow tables are named like workflow_instances.')
         ->expectsConfirmation('Run the migrations now?', 'yes')
         ->assertSuccessful();
 
@@ -63,6 +67,10 @@ it('leaves existing tables where they are and only offers the migrations', funct
 
     $this->artisan('workflow:install')
         ->expectsOutputToContain('The workflow tables are already installed')
+        ->expectsChoice('Do workflows assign tasks to roles from one of your tables?', 'none', [
+            'table' => 'Yes, from my roles table',
+            'none' => 'No, assign people only',
+        ])
         ->expectsConfirmation('Run the migrations now?', 'no')
         ->assertSuccessful();
 });
@@ -90,6 +98,10 @@ it('installs the tables in a new PostgreSQL schema and saves the choice in .env'
         ])
         ->expectsQuestion('Schema name', INSTALL_SCHEMA)
         ->expectsConfirmation('Leave out the table prefix, so tables are named '.INSTALL_SCHEMA.'.instances?', 'yes')
+        ->expectsChoice('Do workflows assign tasks to roles from one of your tables?', 'none', [
+            'table' => 'Yes, from my roles table',
+            'none' => 'No, assign people only',
+        ])
         ->expectsConfirmation('Write them to .env now?', 'yes')
         ->expectsConfirmation('Run the migrations now?', 'yes')
         ->assertSuccessful();
@@ -129,9 +141,57 @@ it('writes nothing when the lines are declined', function (): void {
         ])
         ->expectsQuestion('Schema name', INSTALL_SCHEMA)
         ->expectsConfirmation('Leave out the table prefix, so tables are named '.INSTALL_SCHEMA.'.instances?', 'no')
+        ->expectsChoice('Do workflows assign tasks to roles from one of your tables?', 'none', [
+            'table' => 'Yes, from my roles table',
+            'none' => 'No, assign people only',
+        ])
         ->expectsConfirmation('Write them to .env now?', 'no')
         ->assertFailed();
 
     expect(file_get_contents($this->environmentPath.'/.env'))->toBe("APP_NAME=Sample\nWORKFLOW_DB_SCHEMA=old\n")
         ->and(Schema::hasTable(INSTALL_SCHEMA.'.workflow_definitions'))->toBeFalse();
+});
+
+it('saves the host roles table and its members table, checking that they exist', function (): void {
+    Schema::create('app_roles', function ($table): void {
+        $table->id();
+        $table->string('title');
+    });
+    Schema::create('app_role_user', function ($table): void {
+        $table->unsignedBigInteger('account_id');
+        $table->unsignedBigInteger('app_role_id');
+    });
+    if (onPostgres()) {
+        config(['laravel-workflow.database_schema' => null, 'laravel-workflow.table_prefix' => 'workflow_']);
+    }
+
+    $command = $this->artisan('workflow:install');
+
+    if (onPostgres()) {
+        $command->expectsChoice('Where should the workflow tables be created?', 'default', [
+            'schema' => 'A separate PostgreSQL schema',
+            'default' => 'The default schema (public)',
+        ]);
+    }
+
+    $command
+        ->expectsChoice('Do workflows assign tasks to roles from one of your tables?', 'table', [
+            'table' => 'Yes, from my roles table',
+            'none' => 'No, assign people only',
+        ])
+        ->expectsQuestion('Roles table (schema.table is allowed)', 'app_roles')
+        ->expectsQuestion('Column saved in workflows (the role id)', 'id')
+        ->expectsQuestion('Column with the role name shown in the designer', 'title')
+        ->expectsQuestion('Table linking users to roles (leave empty to resolve roles in your own AssigneeResolver)', 'app_role_user')
+        ->expectsQuestion('Column in app_role_user with the user id', 'account_id')
+        ->expectsQuestion('Column in app_role_user with the role id (app_roles.id)', 'app_role_id')
+        ->expectsConfirmation('Write them to .env now?', 'yes')
+        ->expectsConfirmation('Run the migrations now?', 'no')
+        ->assertSuccessful()
+        ->run();
+
+    expect(file_get_contents($this->environmentPath.'/.env'))->toContain(
+        "WORKFLOW_ROLES_TABLE=app_roles\nWORKFLOW_ROLES_ID_COLUMN=id\nWORKFLOW_ROLES_LABEL_COLUMN=title\n"
+        ."WORKFLOW_ROLE_MEMBERS_TABLE=app_role_user\nWORKFLOW_ROLE_MEMBERS_USER_COLUMN=account_id\nWORKFLOW_ROLE_MEMBERS_ROLE_COLUMN=app_role_id\n",
+    );
 });

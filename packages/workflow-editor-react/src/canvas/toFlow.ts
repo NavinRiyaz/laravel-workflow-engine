@@ -20,6 +20,7 @@ const TYPE_LABELS: Record<WorkflowNode['type'], string> = {
   'core.end': 'End',
   'core.parallel': 'Parallel split',
   'core.join': 'Join',
+  'core.decision': 'Decision',
 };
 
 /** Convert a version and its layout to React Flow nodes and edges. */

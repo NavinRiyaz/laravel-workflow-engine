@@ -435,6 +435,18 @@ final readonly class WorkflowExecutionService
                 ));
             }
 
+            // A decision does no work: it completes and follows the matching
+            // condition, like a start node (ADR-089).
+            if ($node->type()->isDecision()) {
+                $token->start();
+                $nodeExecution->start();
+                $nodeExecution->complete();
+
+                $state = $this->advance($state, $version, $token, $node);
+
+                continue;
+            }
+
             if ($node->type()->isParallel()) {
                 $state = $this->split($state, $version, $token, $node, $nodeExecution);
 

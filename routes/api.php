@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
 use NavinPrakash\LaravelWorkflow\Http\Controllers\InstanceController;
+use NavinPrakash\LaravelWorkflow\Http\Controllers\RoleController;
 use NavinPrakash\LaravelWorkflow\Http\Controllers\TaskController;
 use NavinPrakash\LaravelWorkflow\Http\Controllers\VersionController;
 use NavinPrakash\LaravelWorkflow\Http\Controllers\WorkflowController;
@@ -22,6 +23,7 @@ Route::post('versions/{version}/validate', [VersionController::class, 'validate'
 Route::post('versions/{version}/publish', [VersionController::class, 'publish'])->name('versions.publish');
 Route::get('versions/{version}/layout', [VersionController::class, 'layout'])->name('versions.layout');
 Route::put('versions/{version}/layout', [VersionController::class, 'saveLayout'])->name('versions.layout.save');
+Route::get('roles', [RoleController::class, 'index'])->name('roles.index');
 
 // Runtime API (ADR-078).
 

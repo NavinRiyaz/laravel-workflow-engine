@@ -1,13 +1,4 @@
-import type {
-  Page,
-  Problem,
-  VersionSummary,
-  WorkflowLayout,
-  WorkflowNode,
-  WorkflowSummary,
-  WorkflowTransition,
-  WorkflowVersion,
-} from '../types';
+import type { Page, Problem, RoleOption, VersionSummary, WorkflowLayout, WorkflowNode, WorkflowSummary, WorkflowTransition, WorkflowVersion } from '../types';
 
 /** An API error, carrying the backend's Problem Details. */
 export class ApiError extends Error {
@@ -31,6 +22,8 @@ export interface ApiClient {
   saveLayout(versionId: string, layout: WorkflowLayout): Promise<WorkflowLayout>;
   validate(versionId: string): Promise<{ valid: true }>;
   publish(versionId: string): Promise<WorkflowVersion>;
+  /** The host's roles by name, or null when it keeps no roles table. */
+  listRoles(): Promise<RoleOption[] | null>;
 }
 
 /**
@@ -85,6 +78,11 @@ export function createApiClient(baseUrl: string): ApiClient {
     createDraft: (workflowKey) => request<WorkflowVersion>(workflow(workflowKey, '/versions'), { method: 'POST' }),
     getVersion: (versionId) => request<WorkflowVersion>(version(versionId)),
     getLayout: (versionId) => request<WorkflowLayout>(version(versionId, '/layout')),
+    listRoles: async () => {
+      const body = await send<{ data: RoleOption[]; meta: { configured: boolean } }>('/roles');
+
+      return body.meta.configured ? body.data : null;
+    },
     saveGraph: (versionId, revision, nodes, transitions) =>
       request<WorkflowVersion>(version(versionId, '/graph'), {
         method: 'PUT',
