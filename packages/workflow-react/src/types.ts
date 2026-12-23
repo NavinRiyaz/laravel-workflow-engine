@@ -1,0 +1,52 @@
+/** JSON shapes of the package REST API (ADR-078, ADR-080). */
+
+export type InstanceStatus = 'pending' | 'running' | 'waiting' | 'returned' | 'completed' | 'failed' | 'cancelled';
+
+/** A human task waiting for the logged-in user. */
+export interface Task {
+  /** The assignment ID; also the cursor for the next page. */
+  id: string;
+  instance_id: string;
+  node_id: string;
+  title: string | null;
+  subject_type: string;
+  subject_id: string;
+  outcomes: string[];
+  assigned_at: string;
+}
+
+export interface WaitingTask {
+  node_id: string;
+  title: string | null;
+  outcomes: string[];
+  assignees: string[];
+  /** Whether the logged-in user may decide this task. */
+  assigned_to_me: boolean;
+}
+
+export interface WorkflowInstance {
+  id: string;
+  workflow_key: string;
+  version_number: number;
+  subject_type: string;
+  subject_id: string;
+  status: InstanceStatus;
+  waiting_task: WaitingTask | null;
+  started_at: string;
+  updated_at: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+/** RFC 9457 Problem Details, as the API returns errors. */
+export interface Problem {
+  title: string;
+  status: number;
+  detail: string;
+  code: string;
+  correlation_id?: string;
+  errors?: Record<string, string[]>;
+}

@@ -455,6 +455,15 @@ generated one):
 To serve the API from your own controllers instead, set `routes.enabled`
 to `false` and call the use cases in `Application\UseCases` directly.
 
+## React components
+
+Two npm packages build on the REST API:
+
+| Package | What it gives you |
+|---|---|
+| [`@navinprakash/workflow-editor-react`](packages/workflow-editor-react) | The visual workflow designer |
+| [`@navinprakash/workflow-react`](packages/workflow-react) | Runtime screens: the task inbox, and `startWorkflow()` |
+
 ## Testing and contributing
 
 From the repository root:

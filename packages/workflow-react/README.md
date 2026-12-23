@@ -1,0 +1,65 @@
+# @navinprakash/workflow-react
+
+React runtime components for
+[navinprakash/laravel-workflow-engine](https://github.com/NavinRiyaz/laravel-workflow-engine):
+the screens people use to work a published workflow.
+
+> **Early version.** APIs may change before 1.0.
+
+## Installation
+
+```bash
+npm install @navinprakash/workflow-react
+```
+
+React 19 is a peer dependency: your app provides it. The components call
+the package's runtime REST API with the logged-in user's session, so its
+routes and Gates must be set up as the engine's README describes.
+
+## Task inbox
+
+The tasks waiting for the logged-in user, oldest first.
+
+```tsx
+import { TaskInbox } from '@navinprakash/workflow-react';
+import '@navinprakash/workflow-react/style.css';
+
+export function MyTasks() {
+  return (
+    <TaskInbox
+      apiBaseUrl="/api/workflow/v1"
+      onOpen={(task) => (window.location.href = `/applications/${task.subject_id}`)}
+      subjectLabel={(type, id) => `Application #${id}`}
+    />
+  );
+}
+```
+
+| Prop | Purpose |
+|---|---|
+| `apiBaseUrl` | The package API base URL |
+| `onOpen(task)` | Called when the user opens a task; your app decides where it goes |
+| `subjectLabel(type, id)` | Optional: how to show a task's business record |
+
+A task shows its human task `title`, or "Task" when the workflow sets none.
+
+## Starting a workflow
+
+Start a workflow for a record, for example from a button on its page:
+
+```ts
+import { startWorkflow } from '@navinprakash/workflow-react';
+
+const instance = await startWorkflow('/api/workflow/v1', 'licence_application', {
+  subjectType: 'application',
+  subjectId: '1001',
+  context: { cost: 7500000 },
+});
+```
+
+Errors are thrown as `ApiError`, whose `problem` holds the backend's
+Problem Details (`code`, `detail`).
+
+## License
+
+MIT

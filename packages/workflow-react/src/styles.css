@@ -1,0 +1,49 @@
+.wfr-inbox {
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+
+.wfr-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 12px;
+}
+
+.wfr-table th,
+.wfr-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.wfr-table th {
+  font-weight: 600;
+  color: #475569;
+}
+
+.wfr-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.wfr-hint {
+  color: #64748b;
+}
+
+.wfr-error {
+  color: #b91c1c;
+}
+
+.wfr-inbox > button {
+  padding: 6px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
