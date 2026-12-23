@@ -238,3 +238,69 @@ it('starts the latest published version and never a draft', function (): void {
     $this->postJson(API.'/workflows/licence_application/instances', ['subject_type' => 'application', 'subject_id' => '1002'])
         ->assertJsonPath('data.version_number', 2);
 });
+
+it('delegates a task and takes it back', function (): void {
+    allowWorkflowAbilities(...RUNTIME_ABILITIES);
+    Gate::define('workflow.delegate', fn ($user, WorkflowSubject $subject, string $delegate): bool => $delegate === '7');
+    actingAsUser($this, 42);
+    $instanceId = startApplication($this);
+
+    $this->postJson(API."/instances/{$instanceId}/delegate", ['to' => '9', 'reason' => 'On leave'])->assertForbidden();
+
+    $this->postJson(API."/instances/{$instanceId}/delegate", ['to' => '7', 'reason' => 'On leave'])
+        ->assertOk()
+        ->assertJsonPath('data.waiting_task.assignees', ['7'])
+        ->assertJsonPath('data.waiting_task.assigned_to_me', false)
+        ->assertJsonPath('data.waiting_task.delegated_by_me', true);
+
+    actingAsUser($this, 7);
+
+    $this->getJson(API.'/tasks')->assertJsonPath('data.0.on_behalf_of', '42');
+    $this->getJson(API."/instances/{$instanceId}")
+        ->assertJsonPath('data.waiting_task.assigned_to_me', true)
+        ->assertJsonPath('data.waiting_task.on_behalf_of', '42')
+        ->assertJsonPath('data.waiting_task.delegated_by_me', false);
+
+    actingAsUser($this, 42);
+
+    $this->postJson(API."/instances/{$instanceId}/take-back")
+        ->assertOk()
+        ->assertJsonPath('data.waiting_task.assignees', ['42'])
+        ->assertJsonPath('data.waiting_task.delegated_by_me', false);
+
+    $this->postJson(API."/instances/{$instanceId}/take-back")
+        ->assertConflict()
+        ->assertJsonPath('code', 'assignment_conflict');
+});
+
+it('lets an administrator reassign a task and add an assignee', function (): void {
+    allowWorkflowAbilities(...RUNTIME_ABILITIES);
+    actingAsUser($this, 42);
+    $instanceId = startApplication($this);
+    actingAsUser($this, 1);
+
+    $this->postJson(API."/instances/{$instanceId}/reassign", ['from' => '42', 'to' => '7', 'reason' => 'On leave'])
+        ->assertForbidden();
+
+    allowWorkflowAbilities('workflow.reassign');
+
+    $this->postJson(API."/instances/{$instanceId}/reassign", ['from' => '42', 'to' => '7', 'reason' => 'On leave'])
+        ->assertOk()
+        ->assertJsonPath('data.waiting_task.assignees', ['7']);
+
+    $this->postJson(API."/instances/{$instanceId}/assignees", ['assignee' => '9', 'reason' => 'Second reviewer'])
+        ->assertOk()
+        ->assertJsonPath('data.waiting_task.assignees', ['7', '9']);
+
+    $this->postJson(API."/instances/{$instanceId}/reassign", ['from' => '42', 'to' => '5', 'reason' => 'Again'])
+        ->assertConflict()
+        ->assertJsonPath('code', 'assignment_conflict');
+
+    $this->postJson(API."/instances/{$instanceId}/assignees", ['reason' => 'No one'])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'validation_failed');
+
+    $history = $this->getJson(API."/instances/{$instanceId}/history")->json('data');
+
+    expect(array_column($history, 'type'))->toContain('human_task.reassigned', 'human_task.assignee_added');
+});

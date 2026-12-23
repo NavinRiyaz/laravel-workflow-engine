@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createApiClient } from './api/client';
 import { errorMessage } from './api/errorMessage';
-import { defaultSubjectLabel, type SubjectLabel } from './subject';
+import { defaultActorLabel, defaultSubjectLabel, type ActorLabel, type SubjectLabel } from './subject';
 import type { Task } from './types';
 
 export interface TaskInboxProps {
@@ -11,10 +11,12 @@ export interface TaskInboxProps {
   onOpen: (task: Task) => void;
   /** How to show each task's business record. */
   subjectLabel?: SubjectLabel;
+  /** How to show the assignee a delegated task is handled for. */
+  actorLabel?: ActorLabel;
 }
 
 /** The tasks waiting for the logged-in user, oldest first. */
-export function TaskInbox({ apiBaseUrl, onOpen, subjectLabel = defaultSubjectLabel }: TaskInboxProps) {
+export function TaskInbox({ apiBaseUrl, onOpen, subjectLabel = defaultSubjectLabel, actorLabel = defaultActorLabel }: TaskInboxProps) {
   const client = useMemo(() => createApiClient(apiBaseUrl), [apiBaseUrl]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export function TaskInbox({ apiBaseUrl, onOpen, subjectLabel = defaultSubjectLab
                   <button type="button" className="wfr-link" onClick={() => onOpen(task)}>
                     {task.title ?? 'Task'}
                   </button>
+                  {task.on_behalf_of !== null && <span className="wfr-meta"> on behalf of {actorLabel(task.on_behalf_of)}</span>}
                 </td>
                 <td>{subjectLabel(task.subject_type, task.subject_id)}</td>
                 <td>

@@ -465,6 +465,10 @@ a specific WorkflowAssignment.
 
 Represents an authorized reviewer delegation or administrative reassignment.
 
+In the current version (ADR-082) a delegation or reassignment is recorded
+on the task assignment (`delegated`, `reassigned`, `on_behalf_of`) and in
+the history; standing delegations for a period come later.
+
 Responsibilities:
 
 - Preserve original reviewer identity.

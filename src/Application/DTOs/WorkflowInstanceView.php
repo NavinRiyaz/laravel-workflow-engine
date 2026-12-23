@@ -17,6 +17,7 @@ final readonly class WorkflowInstanceView
      * @param  list<string>  $outcomes  Outcomes of the waiting human task.
      * @param  list<string>  $assignees  Active assignees of the waiting human task.
      * @param  array{required: int, received: int}|null  $approvals  Votes of a multi-approval task.
+     * @param  array<string, string>  $onBehalfOf  Active delegates of the waiting task => the assignee each acts for.
      */
     public function __construct(
         private PublicId $id,
@@ -30,6 +31,7 @@ final readonly class WorkflowInstanceView
         private array $outcomes,
         private array $assignees,
         private ?array $approvals,
+        private array $onBehalfOf,
         private DateTimeImmutable $startedAt,
         private DateTimeImmutable $updatedAt,
     ) {}
@@ -99,6 +101,14 @@ final readonly class WorkflowInstanceView
     public function approvals(): ?array
     {
         return $this->approvals;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function onBehalfOf(): array
+    {
+        return $this->onBehalfOf;
     }
 
     public function startedAt(): DateTimeImmutable

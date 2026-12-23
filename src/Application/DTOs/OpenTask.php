@@ -25,6 +25,7 @@ final readonly class OpenTask
         private string $subjectId,
         private array $outcomes,
         private DateTimeImmutable $assignedAt,
+        private ?string $onBehalfOf = null,
     ) {}
 
     /**
@@ -76,5 +77,13 @@ final readonly class OpenTask
     public function assignedAt(): DateTimeImmutable
     {
         return $this->assignedAt;
+    }
+
+    /**
+     * The assignee this task's delegate acts for, or null (ADR-082).
+     */
+    public function onBehalfOf(): ?string
+    {
+        return $this->onBehalfOf;
     }
 }

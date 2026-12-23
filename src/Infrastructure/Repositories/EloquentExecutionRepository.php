@@ -283,6 +283,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 resolvedAt: DateTimeImmutable::createFromInterface($assignmentModel->resolved_at),
                 status: TaskAssignmentStatus::from($assignmentModel->status),
                 outcome: $assignmentModel->outcome,
+                onBehalfOf: $assignmentModel->on_behalf_of,
             );
         }
 
@@ -1025,8 +1026,12 @@ final class EloquentExecutionRepository implements ExecutionRepository
                     );
                 }
 
-                if ($model->status !== $assignment->status()->value) {
-                    $model->update(['status' => $assignment->status()->value, 'outcome' => $assignment->outcome()]);
+                if ($model->status !== $assignment->status()->value || $model->on_behalf_of !== $assignment->onBehalfOf()) {
+                    $model->update([
+                        'status' => $assignment->status()->value,
+                        'outcome' => $assignment->outcome(),
+                        'on_behalf_of' => $assignment->onBehalfOf(),
+                    ]);
                 }
 
                 continue;
@@ -1046,6 +1051,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 'target_id' => $assignment->targetId(),
                 'status' => $assignment->status()->value,
                 'outcome' => $assignment->outcome(),
+                'on_behalf_of' => $assignment->onBehalfOf(),
                 'resolved_at' => $assignment->resolvedAt(),
             ]);
         }

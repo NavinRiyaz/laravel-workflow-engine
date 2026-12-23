@@ -27,6 +27,10 @@ export interface ApiClient {
   returnTask(instanceId: string, reason: string): Promise<Instance>;
   resubmit(instanceId: string): Promise<Instance>;
   cancel(instanceId: string, reason: string): Promise<Instance>;
+  delegate(instanceId: string, to: string, reason: string): Promise<Instance>;
+  takeBack(instanceId: string): Promise<Instance>;
+  reassign(instanceId: string, from: string, to: string, reason: string): Promise<Instance>;
+  addAssignee(instanceId: string, assignee: string, reason: string): Promise<Instance>;
 }
 
 /**
@@ -91,6 +95,10 @@ export function createApiClient(baseUrl: string): ApiClient {
     returnTask: (instanceId, reason) => post(instance(instanceId, '/return'), { reason }),
     resubmit: (instanceId) => post(instance(instanceId, '/resubmit')),
     cancel: (instanceId, reason) => post(instance(instanceId, '/cancel'), { reason }),
+    delegate: (instanceId, to, reason) => post(instance(instanceId, '/delegate'), { to, reason }),
+    takeBack: (instanceId) => post(instance(instanceId, '/take-back')),
+    reassign: (instanceId, from, to, reason) => post(instance(instanceId, '/reassign'), { from, to, reason }),
+    addAssignee: (instanceId, assignee, reason) => post(instance(instanceId, '/assignees'), { assignee, reason }),
   };
 }
 

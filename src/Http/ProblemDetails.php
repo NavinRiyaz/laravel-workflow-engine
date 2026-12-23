@@ -18,6 +18,7 @@ use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidWorkflowLayout;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\NoPublishedVersion;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\NotAssignedToTask;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\TaskAssignmentConflict;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowDefinitionNotFound;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowDefinitionRetired;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowExecutionNotFound;
@@ -55,6 +56,7 @@ final class ProblemDetails
         InvalidWorkflowGraph::class => [422, 'invalid_workflow_graph'],
         ActionHandlerNotFound::class => [422, 'unknown_action'],
         NotAssignedToTask::class => [403, 'not_assigned'],
+        TaskAssignmentConflict::class => [409, 'assignment_conflict'],
         WorkflowExecutionNotFound::class => [404, 'workflow_instance_not_found'],
         NoPublishedVersion::class => [409, 'no_published_version'],
         HumanTaskNotWaiting::class => [409, 'task_not_waiting'],

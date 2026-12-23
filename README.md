@@ -259,6 +259,22 @@ approvals, configure `approval`:
   records `human_task.approval_unreachable`.
 - After a return and resubmission every assignee votes again.
 
+### Moving a task to someone else
+
+While a task waits, it can move without changing the vote count (ADR-082):
+
+- **Reassign:** an administrator moves one assignee's place to another
+  person, who then decides as themselves.
+- **Delegate:** an assignee hands their own place to a colleague, whose
+  decision is recorded on their behalf (`on_behalf_of`). A delegate
+  cannot delegate again, and the assignee can **take back** the task until
+  the delegate decides.
+- **Add assignee:** an administrator adds one more person, for example
+  when a threshold cannot be reached.
+
+A task never moves to someone who already has a place on it, so nobody
+gets two votes. Each move records who did it and why.
+
 `title` is optional: the name runtime screens show for the task (at most
 100 characters). `resubmission_assignment` is `previous_assignee` (default),
 `node_assignment` or `specific_assignee` (with a `specific_assignee`
@@ -431,6 +447,8 @@ Gate::define('workflow.inspect', fn ($user, WorkflowSubject $subject) => $user->
 Gate::define('workflow.decide', fn ($user, WorkflowSubject $subject) => $user->is_officer);
 Gate::define('workflow.resubmit', fn ($user, WorkflowSubject $subject) => Application::find($subject->id)?->owner_id === $user->id);
 Gate::define('workflow.cancel', fn ($user, WorkflowSubject $subject) => $user->is_admin);
+Gate::define('workflow.reassign', fn ($user, WorkflowSubject $subject) => $user->is_admin);
+Gate::define('workflow.delegate', fn ($user, WorkflowSubject $subject, string $delegate) => User::find($delegate)?->is_officer ?? false);
 ```
 
 | Method | Route (after `api/workflow/v1`) | Gate | Purpose |
@@ -438,12 +456,16 @@ Gate::define('workflow.cancel', fn ($user, WorkflowSubject $subject) => $user->i
 | `GET` | `/tasks?limit=&after=` | none | Your own waiting tasks |
 | `POST` | `/workflows/{key}/instances` | start | Start for a record: `{"subject_type", "subject_id", "context"}` |
 | `GET` | `/instances?subject_type=&subject_id=` | inspect | The workflows of one record, newest first |
-| `GET` | `/instances/{id}` | inspect | Status and the waiting task: `title`, `outcomes`, `assignees`, `assigned_to_me` and `approvals` |
+| `GET` | `/instances/{id}` | inspect | Status and the waiting task: `title`, `outcomes`, `assignees`, `assigned_to_me`, `approvals`, `on_behalf_of` and `delegated_by_me` |
 | `GET` | `/instances/{id}/history` | inspect | The audit trail, oldest first |
 | `POST` | `/instances/{id}/complete` | decide | `{"outcome"}` |
 | `POST` | `/instances/{id}/return` | decide | `{"reason"}` |
 | `POST` | `/instances/{id}/resubmit` | resubmit | Send a returned task back |
 | `POST` | `/instances/{id}/cancel` | cancel | `{"reason"}` |
+| `POST` | `/instances/{id}/reassign` | reassign | `{"from", "to", "reason"}` |
+| `POST` | `/instances/{id}/assignees` | reassign | Add an assignee: `{"assignee", "reason"}` |
+| `POST` | `/instances/{id}/delegate` | delegate | Hand your own task over: `{"to", "reason"}` |
+| `POST` | `/instances/{id}/take-back` | decide | Take back a task you delegated |
 
 Starting uses the workflow's latest published version and runs it until
 it waits or ends, within the request. Deciding also requires that the user
@@ -470,7 +492,7 @@ generated one):
 | `forbidden`, `not_assigned` | 403 |
 | `workflow_not_found`, `workflow_version_not_found`, `workflow_instance_not_found`, `not_found` | 404 |
 | `workflow_key_taken`, `workflow_retired`, `draft_already_exists`, `workflow_version_not_draft`, `workflow_version_conflict` | 409 |
-| `no_published_version`, `task_not_waiting`, `workflow_not_returned`, `loop_limit_reached`, `workflow_instance_conflict`, `workflow_finished` | 409 |
+| `no_published_version`, `task_not_waiting`, `workflow_not_returned`, `loop_limit_reached`, `workflow_instance_conflict`, `workflow_finished`, `assignment_conflict` | 409 |
 | `invalid_workflow_graph`, `unknown_action`, `invalid_outcome`, `invalid_layout`, `validation_failed` (with `errors`) | 422 |
 
 To serve the API from your own controllers instead, set `routes.enabled`

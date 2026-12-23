@@ -35,3 +35,7 @@ Route::post('instances/{instance}/complete', [InstanceController::class, 'comple
 Route::post('instances/{instance}/return', [InstanceController::class, 'returnTask'])->name('instances.return');
 Route::post('instances/{instance}/resubmit', [InstanceController::class, 'resubmit'])->name('instances.resubmit');
 Route::post('instances/{instance}/cancel', [InstanceController::class, 'cancel'])->name('instances.cancel');
+Route::post('instances/{instance}/reassign', [InstanceController::class, 'reassign'])->name('instances.reassign');
+Route::post('instances/{instance}/assignees', [InstanceController::class, 'addAssignee'])->name('instances.assignees.store');
+Route::post('instances/{instance}/delegate', [InstanceController::class, 'delegate'])->name('instances.delegate');
+Route::post('instances/{instance}/take-back', [InstanceController::class, 'takeBack'])->name('instances.take_back');

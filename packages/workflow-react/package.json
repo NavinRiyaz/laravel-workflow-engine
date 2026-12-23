@@ -1,6 +1,6 @@
 {
   "name": "@navinprakash/workflow-react",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "React runtime components (task inbox, task screen, history) for navinprakash/laravel-workflow-engine.",
   "license": "MIT",
   "type": "module",

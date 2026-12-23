@@ -103,6 +103,58 @@ final readonly class InstanceController
         return $this->instanceResponse($view->id());
     }
 
+    public function reassign(Request $request, string $instance): JsonResponse
+    {
+        $input = $request->validate([
+            'from' => ['required', 'string', 'max:255'],
+            'to' => ['required', 'string', 'max:255'],
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+        $view = $this->authorizedInstance('workflow.reassign', $instance);
+
+        $this->executions->reassignTask($view->id(), $input['from'], $input['to'], $this->actor($request), $input['reason']);
+
+        return $this->instanceResponse($view->id());
+    }
+
+    public function addAssignee(Request $request, string $instance): JsonResponse
+    {
+        $input = $request->validate([
+            'assignee' => ['required', 'string', 'max:255'],
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+        $view = $this->authorizedInstance('workflow.reassign', $instance);
+
+        $this->executions->addAssignee($view->id(), $input['assignee'], $this->actor($request), $input['reason']);
+
+        return $this->instanceResponse($view->id());
+    }
+
+    public function delegate(Request $request, string $instance): JsonResponse
+    {
+        $input = $request->validate([
+            'to' => ['required', 'string', 'max:255'],
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+        $view = $this->find($instance);
+
+        // The gate also receives the delegate, so hosts decide who may act for whom.
+        $this->gate->authorize('workflow.delegate', [new WorkflowSubject($view->subjectType(), $view->subjectId()), $input['to']]);
+
+        $this->executions->delegateTask($view->id(), $this->actor($request), $input['to'], $input['reason']);
+
+        return $this->instanceResponse($view->id());
+    }
+
+    public function takeBack(Request $request, string $instance): JsonResponse
+    {
+        $view = $this->authorizedInstance('workflow.decide', $instance);
+
+        $this->executions->revokeDelegation($view->id(), $this->actor($request));
+
+        return $this->instanceResponse($view->id());
+    }
+
     public function cancel(Request $request, string $instance): JsonResponse
     {
         $input = $request->validate(['reason' => ['required', 'string', 'max:1000']]);

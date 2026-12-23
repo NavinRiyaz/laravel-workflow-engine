@@ -24,6 +24,8 @@ group('history wording', () => {
     expect(describe(entry('workflow.cancelled'))).toBe('Workflow cancelled');
     expect(describe(entry('human_task.voted', { outcome: 'approved' }))).toBe('Voted Approved');
     expect(describe(entry('human_task.approval_unreachable'))).toBe('Not enough assignees to reach the required approvals');
+    expect(describe(entry('human_task.delegation_revoked'))).toBe('Delegation taken back');
+    expect(describe(entry('human_task.assignee_added'))).toBe('Assignee added:');
   });
 
   it('leaves out technical entries', () => {

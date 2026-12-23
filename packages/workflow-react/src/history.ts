@@ -25,6 +25,14 @@ export function describe(entry: HistoryEntry): string | null {
       return `Voted ${humanize(text('outcome'))}`;
     case 'human_task.approval_unreachable':
       return 'Not enough assignees to reach the required approvals';
+    case 'human_task.reassigned':
+      return 'Task reassigned';
+    case 'human_task.delegated':
+      return 'Task delegated';
+    case 'human_task.delegation_revoked':
+      return 'Delegation taken back';
+    case 'human_task.assignee_added':
+      return 'Assignee added:';
     case 'human_task.completed':
       return humanize(text('outcome'));
     case 'human_task.returned':

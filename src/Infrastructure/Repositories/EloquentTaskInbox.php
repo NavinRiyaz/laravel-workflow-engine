@@ -48,6 +48,7 @@ final readonly class EloquentTaskInbox implements TaskInbox
             ->select([
                 "{$assignments}.public_id as assignment_public_id",
                 "{$assignments}.resolved_at",
+                "{$assignments}.on_behalf_of",
                 "{$executions}.public_id as node_execution_public_id",
                 "{$nodes}.public_id as node_public_id",
                 "{$nodes}.configuration as node_configuration",
@@ -82,6 +83,7 @@ final readonly class EloquentTaskInbox implements TaskInbox
                 subjectId: (string) $row->subject_id,
                 outcomes: $node->outcomes(),
                 assignedAt: new DateTimeImmutable((string) $row->resolved_at, new DateTimeZone('UTC')),
+                onBehalfOf: $row->on_behalf_of === null ? null : (string) $row->on_behalf_of,
             );
         })->all());
     }

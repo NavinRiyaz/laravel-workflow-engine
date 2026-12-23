@@ -139,6 +139,18 @@
   font: inherit;
 }
 
+.wfr-admin {
+  margin-top: 8px;
+}
+
+.wfr-reason input,
+.wfr-reason select {
+  padding: 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font: inherit;
+}
+
 .wfr-cancel {
   margin-bottom: 16px;
   color: #b91c1c;

@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { instance, json } from './test/fixtures';
+import { instance, json, waitingTask } from './test/fixtures';
 import type { HistoryEntry, Instance } from './types';
 import { WorkflowInstance } from './WorkflowInstance';
 
@@ -90,8 +90,7 @@ describe('WorkflowInstance', () => {
   });
 
   it('hides the decision buttons from users who are not assigned', async () => {
-    const waitingTask = { node_id: 'review', title: 'Clerk review', outcomes: ['approved'], assignees: ['42'], assigned_to_me: false, approvals: null };
-    stubApi(instance({ waiting_task: waitingTask }), [started]);
+    stubApi(instance({ waiting_task: waitingTask({ outcomes: ['approved'], assigned_to_me: false }) }), [started]);
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
 
@@ -100,8 +99,8 @@ describe('WorkflowInstance', () => {
   });
 
   it('shows approval progress when several assignees must approve', async () => {
-    const waitingTask = { node_id: 'review', title: 'Committee review', outcomes: ['approved'], assignees: ['42', '43'], assigned_to_me: true, approvals: { required: 2, received: 1 } };
-    stubApi(instance({ waiting_task: waitingTask }), [started, { ...started, id: 'h2', type: 'human_task.voted', actor: '44', data: { outcome: 'approved' } }]);
+    const committee = waitingTask({ title: 'Committee review', outcomes: ['approved'], assignees: ['42', '43'], approvals: { required: 2, received: 1 } });
+    stubApi(instance({ waiting_task: committee }), [started, { ...started, id: 'h2', type: 'human_task.voted', actor: '44', data: { outcome: 'approved' } }]);
 
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
 
@@ -171,5 +170,78 @@ describe('WorkflowInstance', () => {
     render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
 
     expect((await screen.findByRole('alert')).textContent).toBe('This action is unauthorized.');
+  });
+
+  it('delegates the task to a colleague with a reason', async () => {
+    stubApi(instance(), [started], [200, { data: instance({ waiting_task: waitingTask({ assignees: ['7'], assigned_to_me: false, delegated_by_me: true }) }) }]);
+    const user = userEvent.setup();
+
+    render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
+    await user.click(await screen.findByRole('button', { name: 'Delegate' }));
+    expect(button('Delegate').hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Approved' })).toBeNull();
+    await user.type(screen.getByLabelText('Delegate to (user ID)'), '7');
+    await user.type(screen.getByLabelText('Why are you delegating it?'), 'On leave');
+    await user.click(button('Delegate'));
+
+    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/delegate', body: { to: '7', reason: 'On leave' } });
+    expect(await screen.findByText('You delegated this task.')).toBeDefined();
+  });
+
+  it('takes a delegated task back', async () => {
+    stubApi(instance({ waiting_task: waitingTask({ assignees: ['7'], assigned_to_me: false, delegated_by_me: true }) }), [started]);
+    const user = userEvent.setup();
+
+    render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
+    await user.click(await screen.findByRole('button', { name: 'Take back' }));
+
+    expect(calls.find((call) => call.method === 'POST')?.url).toBe('/api/instances/instance-1/take-back');
+  });
+
+  it('shows a delegate whom they act for and does not let them delegate again', async () => {
+    stubApi(instance({ waiting_task: waitingTask({ assignees: ['7'], on_behalf_of: '42' }) }), [started]);
+
+    render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
+
+    expect(await screen.findByText('On behalf of user 42')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Delegate' })).toBeNull();
+  });
+
+  it('lets an administrator reassign the task from a current assignee', async () => {
+    stubApi(instance({ waiting_task: waitingTask({ assignees: ['42', '43'], assigned_to_me: false }) }), [started]);
+    const user = userEvent.setup();
+
+    render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" allowReassign />);
+    await user.click(await screen.findByRole('button', { name: 'Reassign' }));
+    await user.selectOptions(screen.getByLabelText('Reassign from'), '43');
+    await user.type(screen.getByLabelText('Reassign to (user ID)'), '9');
+    await user.type(screen.getByLabelText('Why is it reassigned?'), 'On leave');
+    await user.click(button('Reassign'));
+
+    expect(calls.find((call) => call.method === 'POST')).toEqual({ method: 'POST', url: '/api/instances/instance-1/reassign', body: { from: '43', to: '9', reason: 'On leave' } });
+  });
+
+  it('hides the administrator actions unless allowed', async () => {
+    stubApi(instance(), [started]);
+
+    render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
+
+    await screen.findByRole('button', { name: 'Delegate' });
+    expect(screen.queryByRole('button', { name: 'Reassign' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add assignee' })).toBeNull();
+  });
+
+  it('describes moves and decisions made on behalf of someone', async () => {
+    stubApi(instance(), [
+      { ...started, id: 'h2', type: 'human_task.delegated', actor: '42', data: { from: '42', to: '7', reason: 'On leave' } },
+      { ...started, id: 'h3', type: 'human_task.reassigned', actor: '1', data: { from: '43', to: '9', reason: 'Moved team' } },
+      { ...started, id: 'h4', type: 'human_task.voted', actor: '7', data: { outcome: 'approved', on_behalf_of: '42' } },
+    ]);
+
+    render(<WorkflowInstance apiBaseUrl="/api" instanceId="instance-1" />);
+
+    expect((await screen.findByText(/Task delegated/)).textContent).toBe('Task delegated to user 7 by user 42');
+    expect(screen.getByText(/Task reassigned/).textContent).toBe('Task reassigned from user 43 to user 9 by user 1');
+    expect(screen.getByText(/Voted Approved/).textContent).toBe('Voted Approved by user 7 on behalf of user 42');
   });
 });

@@ -22,6 +22,7 @@ use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\NotAssignedToTask;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\TaskAssignmentConflict;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowExecutionNotFound;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowFinished;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowNotReturned;
@@ -31,6 +32,7 @@ use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\NodeExecution;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Entities\TaskAssignment;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\ExecutionTokenStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
+use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\TaskAssignmentStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowEventType;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowInstanceStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Events\WorkflowEvent;
@@ -622,14 +624,14 @@ final readonly class WorkflowExecutionService
         }
 
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+        $assignment = $this->activeAssignmentOf($state, $nodeExecution, $completedBy);
         $approval = $node->approval();
 
         // An approval vote that does not reach the required count only
         // records the vote; the task keeps waiting for others (ADR-081).
         if ($approval->countsAsVote($outcome)) {
-            $assignment = $this->activeAssignmentOf($state, $nodeExecution, $completedBy);
             $approvals = $this->approvalsFor($state, $nodeExecution, $outcome) + 1;
-            $assigned = count($this->assignmentsFor($state, $nodeExecution));
+            $assigned = count($this->seatsOf($state, $nodeExecution));
 
             if ($approvals < $approval->requiredApprovals($assigned)) {
                 $assignment->complete($outcome);
@@ -637,7 +639,7 @@ final readonly class WorkflowExecutionService
                 return $this->save($this->recordEvent(
                     $state,
                     WorkflowEventType::HumanTaskVoted,
-                    ['outcome' => $outcome],
+                    ['outcome' => $outcome] + $this->delegationData($assignment),
                     actor: $completedBy,
                     nodeExecution: $nodeExecution,
                 ));
@@ -671,7 +673,7 @@ final readonly class WorkflowExecutionService
         $state = $this->recordEvent(
             $state,
             WorkflowEventType::HumanTaskCompleted,
-            ['outcome' => $outcome],
+            ['outcome' => $outcome] + $this->delegationData($assignment),
             actor: $completedBy,
             nodeExecution: $nodeExecution,
         );
@@ -704,6 +706,7 @@ final readonly class WorkflowExecutionService
         [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
 
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+        $assignment = $this->activeAssignmentOf($state, $nodeExecution, $returnedBy);
 
         $this->closeAssignments($state, $nodeExecution, $returnedBy);
 
@@ -718,8 +721,142 @@ final readonly class WorkflowExecutionService
         return $this->save($this->recordEvent(
             $state,
             WorkflowEventType::HumanTaskReturned,
-            ['reason' => $reason],
+            ['reason' => $reason] + $this->delegationData($assignment),
             actor: $returnedBy,
+            nodeExecution: $nodeExecution,
+        ));
+    }
+
+    /**
+     * Move an assignee's seat to someone else, for example when they are on
+     * leave (ADR-082). The new assignee decides as themselves.
+     */
+    public function reassignTask(
+        PublicId $workflowInstanceId,
+        string $from,
+        string $to,
+        string $reassignedBy,
+        string $reason,
+    ): ExecutionState {
+        $to = $this->requireText($to, 'A new assignee is required.');
+        $reassignedBy = $this->requireText($reassignedBy, 'A reassignment actor is required.');
+        $reason = $this->requireText($reason, 'A reassignment reason is required.');
+
+        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
+        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+
+        $assignment = array_find(
+            $state->activeAssignmentsFor($nodeExecution),
+            fn (TaskAssignment $assignment): bool => $assignment->assignee() === $from,
+        ) ?? throw TaskAssignmentConflict::notAssigned($from);
+
+        $state = $this->giveSeatTo($state, $nodeExecution, $to, 'reassigned_from', $from);
+        $assignment->reassign();
+
+        return $this->save($this->recordEvent(
+            $state,
+            WorkflowEventType::HumanTaskReassigned,
+            ['from' => $from, 'to' => $to, 'reason' => $reason],
+            actor: $reassignedBy,
+            nodeExecution: $nodeExecution,
+        ));
+    }
+
+    /**
+     * Hand the actor's own seat to a delegate, who decides on their behalf
+     * (ADR-025, ADR-082). The delegate cannot delegate again.
+     */
+    public function delegateTask(
+        PublicId $workflowInstanceId,
+        string $delegatedBy,
+        string $to,
+        string $reason,
+    ): ExecutionState {
+        $delegatedBy = $this->requireText($delegatedBy, 'A delegation actor is required.');
+        $to = $this->requireText($to, 'A delegate is required.');
+        $reason = $this->requireText($reason, 'A delegation reason is required.');
+
+        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
+        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+        $assignment = $this->activeAssignmentOf($state, $nodeExecution, $delegatedBy);
+
+        if ($assignment->onBehalfOf() !== null) {
+            throw TaskAssignmentConflict::delegateCannotDelegate();
+        }
+
+        $state = $this->giveSeatTo($state, $nodeExecution, $to, 'delegated_from', $delegatedBy, onBehalfOf: $delegatedBy);
+        $assignment->delegate();
+
+        return $this->save($this->recordEvent(
+            $state,
+            WorkflowEventType::HumanTaskDelegated,
+            ['from' => $delegatedBy, 'to' => $to, 'reason' => $reason],
+            actor: $delegatedBy,
+            nodeExecution: $nodeExecution,
+        ));
+    }
+
+    /**
+     * Take back a delegated seat while its delegate has not decided yet.
+     */
+    public function revokeDelegation(
+        PublicId $workflowInstanceId,
+        string $revokedBy,
+    ): ExecutionState {
+        $revokedBy = $this->requireText($revokedBy, 'A delegation revocation actor is required.');
+
+        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
+        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+
+        $own = array_find(
+            $this->assignmentsOf($state, $nodeExecution),
+            fn (TaskAssignment $assignment): bool => $assignment->assignee() === $revokedBy
+                && $assignment->status() === TaskAssignmentStatus::Delegated,
+        );
+        $delegate = array_find(
+            $state->activeAssignmentsFor($nodeExecution),
+            fn (TaskAssignment $assignment): bool => $assignment->onBehalfOf() === $revokedBy,
+        );
+
+        if ($own === null || $delegate === null) {
+            throw TaskAssignmentConflict::noDelegation($revokedBy);
+        }
+
+        $delegate->cancel();
+        $own->reactivate();
+
+        return $this->save($this->recordEvent(
+            $state,
+            WorkflowEventType::HumanTaskDelegationRevoked,
+            ['from' => $delegate->assignee(), 'to' => $revokedBy],
+            actor: $revokedBy,
+            nodeExecution: $nodeExecution,
+        ));
+    }
+
+    /**
+     * Add one more seat, for example when a threshold cannot be reached.
+     */
+    public function addAssignee(
+        PublicId $workflowInstanceId,
+        string $assignee,
+        string $addedBy,
+        string $reason,
+    ): ExecutionState {
+        $assignee = $this->requireText($assignee, 'An assignee is required.');
+        $addedBy = $this->requireText($addedBy, 'An actor is required to add an assignee.');
+        $reason = $this->requireText($reason, 'A reason is required to add an assignee.');
+
+        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
+        $nodeExecution = $this->findCurrentNodeExecution($state, $node);
+
+        $state = $this->giveSeatTo($state, $nodeExecution, $assignee, 'added_by', $addedBy);
+
+        return $this->save($this->recordEvent(
+            $state,
+            WorkflowEventType::HumanTaskAssigneeAdded,
+            ['assignee' => $assignee, 'reason' => $reason],
+            actor: $addedBy,
             nodeExecution: $nodeExecution,
         ));
     }
@@ -875,7 +1012,7 @@ final readonly class WorkflowExecutionService
         WorkflowNode $node,
     ): ExecutionState {
         $approval = $node->approval();
-        $assigned = count($this->assignmentsFor($state, $nodeExecution));
+        $assigned = count($this->seatsOf($state, $nodeExecution));
         $required = $approval->requiredApprovals($assigned);
 
         if (! $approval->isMultiApproval() || $assigned === 0 || $assigned >= $required) {
@@ -998,12 +1135,11 @@ final readonly class WorkflowExecutionService
     }
 
     /**
-     * Every assignment of a task execution, decided or not: the people the
-     * approval count is based on.
+     * Every assignment of a task execution, including ones that moved on.
      *
      * @return list<TaskAssignment>
      */
-    private function assignmentsFor(ExecutionState $state, NodeExecution $nodeExecution): array
+    private function assignmentsOf(ExecutionState $state, NodeExecution $nodeExecution): array
     {
         return array_values(array_filter(
             $state->taskAssignments(),
@@ -1011,10 +1147,76 @@ final readonly class WorkflowExecutionService
         ));
     }
 
+    /**
+     * The seats of a task execution, decided or not: the people the approval
+     * count is based on (ADR-081, ADR-082).
+     *
+     * @return list<TaskAssignment>
+     */
+    private function seatsOf(ExecutionState $state, NodeExecution $nodeExecution): array
+    {
+        return array_values(array_filter(
+            $this->assignmentsOf($state, $nodeExecution),
+            fn (TaskAssignment $assignment): bool => $assignment->holdsSeat(),
+        ));
+    }
+
+    /**
+     * Give a seat to an actor: a new assignment, or their earlier undecided
+     * one reopened, since each actor has one assignment per task. Refuses an
+     * actor who already holds a seat, so a move never adds a vote.
+     */
+    private function giveSeatTo(
+        ExecutionState $state,
+        NodeExecution $nodeExecution,
+        string $assignee,
+        string $targetType,
+        string $targetId,
+        ?string $onBehalfOf = null,
+    ): ExecutionState {
+        $existing = array_find(
+            $this->assignmentsOf($state, $nodeExecution),
+            fn (TaskAssignment $assignment): bool => $assignment->assignee() === $assignee,
+        );
+
+        if ($existing === null) {
+            return $state->withTaskAssignment(TaskAssignment::create(
+                id: $this->identifierGenerator->generate(),
+                workflowInstanceId: $state->instance()->id(),
+                nodeExecutionId: $nodeExecution->id(),
+                assignee: $assignee,
+                targetType: $targetType,
+                targetId: $targetId,
+                resolvedAt: $this->clock->now(),
+                onBehalfOf: $onBehalfOf,
+            ));
+        }
+
+        if ($existing->isActive()) {
+            throw TaskAssignmentConflict::alreadyAssigned($assignee);
+        }
+
+        if ($existing->status() === TaskAssignmentStatus::Completed) {
+            throw TaskAssignmentConflict::alreadyDecided($assignee);
+        }
+
+        $existing->reactivate($onBehalfOf);
+
+        return $state;
+    }
+
+    /**
+     * @return array{on_behalf_of?: string}
+     */
+    private function delegationData(TaskAssignment $assignment): array
+    {
+        return $assignment->onBehalfOf() === null ? [] : ['on_behalf_of' => $assignment->onBehalfOf()];
+    }
+
     private function approvalsFor(ExecutionState $state, NodeExecution $nodeExecution, string $outcome): int
     {
         return count(array_filter(
-            $this->assignmentsFor($state, $nodeExecution),
+            $this->seatsOf($state, $nodeExecution),
             fn (TaskAssignment $assignment): bool => $assignment->outcome() === $outcome,
         ));
     }

@@ -9,6 +9,19 @@ may contain breaking changes.
 
 ### Added
 
+- Reassignment and delegation of human tasks (ADR-082): administrators
+  reassign a task or add an assignee, and assignees delegate their task and
+  take it back, through four new routes. Moves never add a vote. Each move
+  records an event with its actor and reason; a delegate's decisions
+  record `on_behalf_of`.
+- Instance responses include `waiting_task.on_behalf_of` and
+  `delegated_by_me`; task inbox entries include `on_behalf_of`.
+- A migration adds the `on_behalf_of` column to `workflow_task_assignments`.
+
+## [0.6.0] - 2026-12-23
+
+### Added
+
 - Approval strategies (ADR-081): a human task can require every assignee
   (`all`) or a number of them (`threshold`) to approve. Each vote is
   recorded as `human_task.voted`; any other outcome is decided by one
@@ -118,7 +131,8 @@ First alpha release of the core engine.
 - Continuous integration on SQLite (Laravel 12 and 13), PostgreSQL 18 and
   MySQL 8.4.
 
-[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.2.0...v0.3.0

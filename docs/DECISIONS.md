@@ -1259,6 +1259,40 @@ Implements ADR-022 and the rejection part of ADR-023.
   column). Instance responses include `waiting_task.approvals`
   (`required`, `received`), or `null` for single-decision tasks.
 
+### ADR-082 — Reassignment and delegation of human tasks
+
+**Status:** Accepted
+
+Implements ADR-025 for single tasks. Amends DOMAIN_MODEL §4.13: in this
+version a delegation is recorded on the task assignment itself, not as a
+separate entity.
+
+- Each assignment of a waiting task is a **seat**: an active or decided
+  assignment. Moving a task moves a seat and never adds one, so a move
+  cannot add a vote (ADR-022, ADR-081).
+- **Reassignment** (`workflow.reassign` gate): an administrator moves an
+  active seat from one person to another. The old assignment becomes
+  `reassigned`; the new assignee decides as themselves.
+- **Delegation** (`workflow.delegate` gate, which also receives the
+  delegate): an assignee hands their own active seat to a delegate. The
+  old assignment becomes `delegated`; the delegate's assignment records
+  `on_behalf_of`, and their decisions are recorded with `on_behalf_of`. A
+  delegate cannot delegate again.
+- **Take back** (`workflow.decide` gate): the assignee reopens their seat
+  while the delegate has not decided; the delegate's assignment is
+  cancelled.
+- **Add assignee** (`workflow.reassign` gate): an administrator adds a
+  seat, for example when a threshold cannot be reached.
+- A seat can only move to someone without a seat on the task. Each person
+  has one assignment per task, so moving a task back to an earlier,
+  undecided assignee reopens their assignment.
+- Every move records an event with the actor and a required reason:
+  `human_task.reassigned`, `human_task.delegated`,
+  `human_task.delegation_revoked`, `human_task.assignee_added`. Reasons
+  are visible to everyone who may inspect the instance.
+- Standing delegations for a period ("all my tasks while I am on leave")
+  are not part of this version.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

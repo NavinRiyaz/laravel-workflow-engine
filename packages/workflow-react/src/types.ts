@@ -13,6 +13,8 @@ export interface Task {
   subject_id: string;
   outcomes: string[];
   assigned_at: string;
+  /** The assignee this task's delegate (the logged-in user) acts for, or null. */
+  on_behalf_of: string | null;
 }
 
 export interface WaitingTask {
@@ -24,6 +26,10 @@ export interface WaitingTask {
   assigned_to_me: boolean;
   /** Votes so far, when several assignees must approve; otherwise null. */
   approvals: { required: number; received: number } | null;
+  /** The assignee the logged-in user acts for as their delegate, or null. */
+  on_behalf_of: string | null;
+  /** Whether the logged-in user delegated this task and can take it back. */
+  delegated_by_me: boolean;
 }
 
 export interface Instance {

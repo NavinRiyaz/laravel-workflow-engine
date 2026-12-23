@@ -19,6 +19,8 @@ final class TaskAssignment
 
     private ?string $outcome;
 
+    private ?string $onBehalfOf;
+
     private readonly DateTimeImmutable $resolvedAt;
 
     private function __construct(
@@ -31,6 +33,7 @@ final class TaskAssignment
         DateTimeImmutable $resolvedAt,
         TaskAssignmentStatus $status,
         ?string $outcome,
+        ?string $onBehalfOf,
     ) {
         if (trim($assignee) === '') {
             throw new DomainException('A task assignment requires an assignee.');
@@ -39,6 +42,7 @@ final class TaskAssignment
         $this->resolvedAt = $resolvedAt->setTimezone(new DateTimeZone('UTC'));
         $this->status = $status;
         $this->outcome = $outcome;
+        $this->onBehalfOf = $onBehalfOf;
     }
 
     public static function create(
@@ -49,6 +53,7 @@ final class TaskAssignment
         string $targetType,
         string $targetId,
         DateTimeImmutable $resolvedAt,
+        ?string $onBehalfOf = null,
     ): self {
         return new self(
             id: $id,
@@ -60,6 +65,7 @@ final class TaskAssignment
             resolvedAt: $resolvedAt,
             status: TaskAssignmentStatus::Active,
             outcome: null,
+            onBehalfOf: $onBehalfOf,
         );
     }
 
@@ -73,6 +79,7 @@ final class TaskAssignment
         DateTimeImmutable $resolvedAt,
         TaskAssignmentStatus $status,
         ?string $outcome,
+        ?string $onBehalfOf = null,
     ): self {
         return new self(
             id: $id,
@@ -84,6 +91,7 @@ final class TaskAssignment
             resolvedAt: $resolvedAt,
             status: $status,
             outcome: $outcome,
+            onBehalfOf: $onBehalfOf,
         );
     }
 
@@ -135,6 +143,25 @@ final class TaskAssignment
         return $this->outcome;
     }
 
+    /**
+     * The original assignee this delegate acts for, or null (ADR-082).
+     */
+    public function onBehalfOf(): ?string
+    {
+        return $this->onBehalfOf;
+    }
+
+    /**
+     * Whether this assignment counts as one seat of the task. A reassigned,
+     * delegated or taken-back assignment passed its seat on, so moving a task
+     * never adds a vote.
+     */
+    public function holdsSeat(): bool
+    {
+        return $this->status === TaskAssignmentStatus::Active
+            || $this->status === TaskAssignmentStatus::Completed;
+    }
+
     public function isActive(): bool
     {
         return $this->status === TaskAssignmentStatus::Active;
@@ -154,6 +181,37 @@ final class TaskAssignment
     {
         $this->assertActive();
         $this->status = TaskAssignmentStatus::Cancelled;
+    }
+
+    public function reassign(): void
+    {
+        $this->assertActive();
+        $this->status = TaskAssignmentStatus::Reassigned;
+    }
+
+    public function delegate(): void
+    {
+        $this->assertActive();
+
+        if ($this->onBehalfOf !== null) {
+            throw new DomainException('A delegate cannot delegate the task again.');
+        }
+
+        $this->status = TaskAssignmentStatus::Delegated;
+    }
+
+    /**
+     * Give a closed, undecided assignment back its seat, for example when a
+     * delegation is taken back or a task moves back to an earlier assignee.
+     */
+    public function reactivate(?string $onBehalfOf = null): void
+    {
+        if ($this->isActive() || $this->status === TaskAssignmentStatus::Completed) {
+            throw new DomainException('Only a closed, undecided task assignment can be reactivated.');
+        }
+
+        $this->status = TaskAssignmentStatus::Active;
+        $this->onBehalfOf = $onBehalfOf;
     }
 
     private function assertActive(): void

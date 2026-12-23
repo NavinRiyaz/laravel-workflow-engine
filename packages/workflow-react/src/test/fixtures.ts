@@ -1,4 +1,4 @@
-import type { Task, Instance } from '../types';
+import type { Instance, Task, WaitingTask } from '../types';
 
 export function task(overrides: Partial<Task> = {}): Task {
   return {
@@ -10,6 +10,7 @@ export function task(overrides: Partial<Task> = {}): Task {
     subject_id: '1001',
     outcomes: ['approved', 'rejected'],
     assigned_at: '2026-12-22T10:00:00+00:00',
+    on_behalf_of: null,
     ...overrides,
   };
 }
@@ -22,9 +23,23 @@ export function instance(overrides: Partial<Instance> = {}): Instance {
     subject_type: 'application',
     subject_id: '1001',
     status: 'waiting',
-    waiting_task: { node_id: 'review', title: 'Clerk review', outcomes: ['approved', 'rejected'], assignees: ['42'], assigned_to_me: true, approvals: null },
+    waiting_task: waitingTask(),
     started_at: '2026-12-22T10:00:00+00:00',
     updated_at: '2026-12-22T10:00:00+00:00',
+    ...overrides,
+  };
+}
+
+export function waitingTask(overrides: Partial<WaitingTask> = {}): WaitingTask {
+  return {
+    node_id: 'review',
+    title: 'Clerk review',
+    outcomes: ['approved', 'rejected'],
+    assignees: ['42'],
+    assigned_to_me: true,
+    approvals: null,
+    on_behalf_of: null,
+    delegated_by_me: false,
     ...overrides,
   };
 }

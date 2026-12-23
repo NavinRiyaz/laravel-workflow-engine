@@ -118,13 +118,13 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
         /** @var list<int> $instanceIds */
         $instanceIds = $rows->map(fn (\stdClass $row): int => (int) $row->id)->values()->all();
         $waitingTasks = $this->waitingTasks($instanceIds);
-        $assignees = $this->activeAssignees($instanceIds);
+        [$assignees, $onBehalfOf] = $this->activeAssignees($instanceIds);
         $outcomes = $this->assignmentOutcomes(array_values(array_map(
             fn (array $waiting): int => $waiting['execution_id'],
             $waitingTasks,
         )));
 
-        return array_values($rows->map(function (\stdClass $row) use ($waitingTasks, $assignees, $outcomes): WorkflowInstanceView {
+        return array_values($rows->map(function (\stdClass $row) use ($waitingTasks, $assignees, $onBehalfOf, $outcomes): WorkflowInstanceView {
             $waiting = $waitingTasks[(int) $row->id] ?? null;
             $task = $waiting['node'] ?? null;
 
@@ -140,6 +140,7 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
                 outcomes: $task?->outcomes() ?? [],
                 assignees: $assignees[(int) $row->id] ?? [],
                 approvals: $waiting === null ? null : $this->approvals($waiting['node'], $outcomes[$waiting['execution_id']] ?? []),
+                onBehalfOf: $onBehalfOf[(int) $row->id] ?? [],
                 startedAt: $this->utc((string) $row->created_at),
                 updatedAt: $this->utc((string) $row->updated_at),
             );
@@ -180,8 +181,8 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
     }
 
     /**
-     * The outcome of every assignment of each waiting task, null where the
-     * assignee has not voted.
+     * The outcome of every seat of each waiting task, null where the
+     * assignee has not voted. Assignments that moved on hold no seat (ADR-082).
      *
      * @param  list<int>  $executionIds
      * @return array<int, list<?string>>
@@ -192,6 +193,7 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
 
         $rows = TaskAssignmentModel::query()
             ->whereIn('node_execution_id', $executionIds)
+            ->whereIn('status', [TaskAssignmentStatus::Active->value, TaskAssignmentStatus::Completed->value])
             ->toBase()
             ->get(['node_execution_id', 'outcome']);
 
@@ -223,25 +225,32 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
     }
 
     /**
+     * Active assignees per instance, and the assignee each active delegate acts for.
+     *
      * @param  list<int>  $instanceIds
-     * @return array<int, list<string>>
+     * @return array{array<int, list<string>>, array<int, array<string, string>>}
      */
     private function activeAssignees(array $instanceIds): array
     {
         $assignees = [];
+        $onBehalfOf = [];
 
         $rows = TaskAssignmentModel::query()
             ->whereIn('workflow_instance_id', $instanceIds)
             ->where('status', TaskAssignmentStatus::Active->value)
             ->orderBy('id')
             ->toBase()
-            ->get(['workflow_instance_id', 'assignee']);
+            ->get(['workflow_instance_id', 'assignee', 'on_behalf_of']);
 
         foreach ($rows as $row) {
             $assignees[(int) $row->workflow_instance_id][] = (string) $row->assignee;
+
+            if ($row->on_behalf_of !== null) {
+                $onBehalfOf[(int) $row->workflow_instance_id][(string) $row->assignee] = (string) $row->on_behalf_of;
+            }
         }
 
-        return $assignees;
+        return [$assignees, $onBehalfOf];
     }
 
     /**

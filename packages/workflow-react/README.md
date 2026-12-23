@@ -40,6 +40,7 @@ export function MyTasks() {
 | `apiBaseUrl` | The package API base URL |
 | `onOpen(task)` | Called when the user opens a task; your app decides where it goes |
 | `subjectLabel(type, id)` | Optional: how to show a task's business record |
+| `actorLabel(actor)` | Optional: how to show the assignee a delegated task is handled for |
 
 A task shows its human task `title`, or "Task" when the workflow sets none.
 
@@ -57,6 +58,7 @@ import { WorkflowInstance } from '@navinprakash/workflow-react';
   subjectLabel={(type, id) => `Application #${id}`}
   actorLabel={(actor) => users[actor]?.name ?? `user ${actor}`}
   allowCancel={user.isAdmin}
+  allowReassign={user.isAdmin}
 />
 ```
 
@@ -66,10 +68,16 @@ import { WorkflowInstance } from '@navinprakash/workflow-react';
 | `subjectLabel(type, id)` | Optional: how to show the business record |
 | `actorLabel(actor)` | Optional: how to show a user ID from the history, e.g. their name |
 | `allowCancel` | Optional: show a Cancel button (default off) |
+| `allowReassign` | Optional: show Reassign and Add assignee (default off) |
 
 - **Outcome buttons** (Approved, Rejected…) appear only for users assigned
   to the waiting task, and ask for confirmation. **Return for
   clarification** asks for a reason.
+- **Delegate** hands the user's own task to a colleague (by user ID, with
+  a reason); the user can **Take back** the task until the colleague
+  decides. A delegate sees whom they act for.
+- **Reassign** and **Add assignee** (with `allowReassign`) let an
+  administrator move or add assignees.
 - A **returned** workflow shows **Resubmit**.
 - The backend checks every action against the assignments and your Gates;
   a refused action shows the backend's message.

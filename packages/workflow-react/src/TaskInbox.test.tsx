@@ -38,6 +38,14 @@ describe('TaskInbox', () => {
     expect(onOpen).toHaveBeenCalledWith(task());
   });
 
+  it('shows whom a delegated task is handled for', async () => {
+    stubTasks({ data: [task({ on_behalf_of: '42' })], meta: { next_cursor: null } });
+
+    render(<TaskInbox apiBaseUrl="/api" onOpen={vi.fn()} actorLabel={(actor) => `User ${actor}`} />);
+
+    expect(await screen.findByText('on behalf of User 42')).toBeDefined();
+  });
+
   it('says so when no task is waiting', async () => {
     stubTasks({ data: [], meta: { next_cursor: null } });
 
