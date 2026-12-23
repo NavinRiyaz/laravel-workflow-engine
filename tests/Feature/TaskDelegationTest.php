@@ -9,31 +9,13 @@ use NavinPrakash\LaravelWorkflow\Application\Exceptions\NotAssignedToTask;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\TaskAssignmentConflict;
 use NavinPrakash\LaravelWorkflow\Application\Services\WorkflowExecutionService;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\WorkflowInstanceStatus;
-use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
-use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowHistoryModel;
-use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowInstanceModel;
 
-// startCommitteeTask(), committeeVotes() and currentNodeOf() live in tests/Pest.php.
+// startCommitteeTask(), committeeVotes(), currentNodeOf() and lastEventData() live in tests/Pest.php.
 
 beforeEach(function (): void {
     Artisan::call('migrate:fresh', ['--force' => true]);
     $this->service = app(WorkflowExecutionService::class);
 });
-
-/**
- * @return array<string, mixed>
- */
-function lastEventData(PublicId $instanceId, string $type): array
-{
-    $instance = WorkflowInstanceModel::query()->where('public_id', $instanceId->toString())->sole();
-    $data = WorkflowHistoryModel::query()
-        ->where('workflow_instance_id', $instance->id)
-        ->where('event_type', $type)
-        ->orderByDesc('id')
-        ->value('data');
-
-    return is_string($data) ? json_decode($data, true) : (array) $data;
-}
 
 it('moves a seat to another person, who then decides as themselves', function (): void {
     $task = startCommitteeTask(['strategy' => 'any'], ['clerk:1', 'clerk:2']);

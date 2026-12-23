@@ -154,6 +154,28 @@ describe('editing a draft', () => {
     expect(graph.nodes[4]?.configuration).toEqual({ title: 'Clerk review' });
   });
 
+  it('excludes the starter and the deciders of another task, and removes the rules when cleared', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    await user.click(button('+ Human task'));
+    await user.click(screen.getByLabelText('The person who started the workflow'));
+    await user.click(screen.getByLabelText('Whoever decided: Untitled human task'));
+    await user.click(button('Save'));
+
+    await screen.findByText('Saved.');
+    let graph = calls.filter((call) => call.url.endsWith('/graph')).at(-1)?.body as { nodes: Array<{ configuration: unknown }> };
+    expect(graph.nodes[4]?.configuration).toEqual({ separation_of_duties: { exclude_starter: true, exclude_deciders_of: ['review'] } });
+
+    await user.click(screen.getByLabelText('The person who started the workflow'));
+    await user.click(screen.getByLabelText('Whoever decided: Untitled human task'));
+    await user.click(button('Save'));
+
+    await waitFor(() => expect(calls.filter((call) => call.url.endsWith('/graph'))).toHaveLength(2));
+    graph = calls.filter((call) => call.url.endsWith('/graph')).at(-1)?.body as { nodes: Array<{ configuration: unknown }> };
+    expect(graph.nodes[4]?.configuration).toEqual({});
+  });
+
   it('configures a task that several assignees must approve', async () => {
     stubApi(reviewVersion());
     const user = await openEditor();

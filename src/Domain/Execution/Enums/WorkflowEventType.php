@@ -24,6 +24,7 @@ enum WorkflowEventType: string
     case HumanTaskDelegated = 'human_task.delegated';
     case HumanTaskDelegationRevoked = 'human_task.delegation_revoked';
     case HumanTaskAssigneeAdded = 'human_task.assignee_added';
+    case HumanTaskAssigneeExcluded = 'human_task.assignee_excluded';
     case HumanTaskCompleted = 'human_task.completed';
     case HumanTaskReturned = 'human_task.returned';
     case HumanTaskResubmitted = 'human_task.resubmitted';

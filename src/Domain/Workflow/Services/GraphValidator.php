@@ -100,6 +100,7 @@ final class GraphValidator
         $this->validateHumanTaskApprovals($version);
         $this->validateHumanTaskAssignments($version);
         $this->validateHumanTaskTitles($version);
+        $this->validateSeparationOfDuties($version);
         $this->validateRouting($version);
 
         return new GraphValidationResult(
@@ -365,6 +366,28 @@ final class GraphValidator
                 throw new DomainException(
                     'A multi-approval human task must be resubmitted to its node assignment, so every assignee votes again.'
                 );
+            }
+        }
+    }
+
+    /**
+     * Excluded deciders must come from other human tasks of this version (ADR-083).
+     */
+    private function validateSeparationOfDuties(WorkflowVersion $version): void
+    {
+        foreach ($version->nodes() as $node) {
+            if (! $node->type()->isHumanTask()) {
+                continue;
+            }
+
+            foreach ($node->separationOfDuties()->excludeDecidersOf() as $nodeId) {
+                $other = $version->node($nodeId);
+
+                if ($other === null || ! $other->type()->isHumanTask() || $nodeId->equals($node->id())) {
+                    throw new DomainException(
+                        'A human task can only exclude the deciders of other human tasks in the same workflow.'
+                    );
+                }
             }
         }
     }

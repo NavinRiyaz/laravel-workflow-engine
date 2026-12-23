@@ -942,3 +942,54 @@ it('rejects invalid human task assignment configuration', function (array $confi
     'unknown policy' => [['assignees' => [['type' => 'role', 'id' => 'clerk']], 'resubmission_assignment' => 'anyone'], 'A human task has an unknown resubmission assignment policy.'],
     'specific policy without target' => [['assignees' => [['type' => 'role', 'id' => 'clerk']], 'resubmission_assignment' => 'specific_assignee'], 'An assignment target must contain a type and an id.'],
 ]);
+
+/**
+ * Start -> clerk task -> director task (with the given rules) -> end, plus an unused action.
+ *
+ * @param  array<array-key, mixed>  $rules
+ */
+function createSeparationVersion(mixed $rules): WorkflowVersion
+{
+    $version = new WorkflowVersion(
+        PublicId::fromString('019a0000-0000-7000-8000-000000000900'),
+        PublicId::fromString('019a0000-0000-7000-8000-000000000901'),
+    );
+    $assignees = [['type' => 'role', 'id' => 'reviewers']];
+    $nodes = [
+        new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000910'), NodeType::start(), []),
+        new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000911'), NodeType::humanTask(), ['outcomes' => ['approved'], 'assignees' => $assignees]),
+        new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000912'), NodeType::humanTask(), ['outcomes' => ['approved'], 'assignees' => $assignees, 'separation_of_duties' => $rules]),
+        new WorkflowNode(PublicId::fromString('019a0000-0000-7000-8000-000000000913'), NodeType::end(), []),
+    ];
+
+    foreach ($nodes as $node) {
+        $version->addNode($node);
+    }
+
+    [$start, $clerk, $director, $end] = $nodes;
+    $version->addTransition(new WorkflowTransition(PublicId::fromString('019a0000-0000-7000-8000-000000000920'), $start->id(), $clerk->id(), TransitionType::Exclusive, []));
+    $version->addTransition(new WorkflowTransition(PublicId::fromString('019a0000-0000-7000-8000-000000000921'), $clerk->id(), $director->id(), TransitionType::Exclusive, ['outcome' => 'approved']));
+    $version->addTransition(new WorkflowTransition(PublicId::fromString('019a0000-0000-7000-8000-000000000922'), $director->id(), $end->id(), TransitionType::Exclusive, ['outcome' => 'approved']));
+
+    return $version;
+}
+
+it('accepts separation of duties that names an earlier human task', function (): void {
+    $version = createSeparationVersion(['exclude_starter' => true, 'exclude_deciders_of' => ['019a0000-0000-7000-8000-000000000911']]);
+
+    expect((new GraphValidator)->validate($version))->toBeInstanceOf(GraphValidationResult::class);
+});
+
+it('rejects invalid separation of duties', function (mixed $rules, string $message): void {
+    expect(fn () => (new GraphValidator)->validate(createSeparationVersion($rules)))
+        ->toThrow(DomainException::class, $message);
+})->with([
+    'not an object' => ['yes', 'Human task separation of duties must be an object.'],
+    'unknown rule' => [['exclude_everyone' => true], 'Human task separation of duties allows exclude_starter (true or false) and exclude_deciders_of (a list of task IDs).'],
+    'starter not a boolean' => [['exclude_starter' => 'yes'], 'Human task separation of duties allows exclude_starter (true or false) and exclude_deciders_of (a list of task IDs).'],
+    'deciders not a list' => [['exclude_deciders_of' => '019a0000-0000-7000-8000-000000000911'], 'Human task separation of duties allows exclude_starter (true or false) and exclude_deciders_of (a list of task IDs).'],
+    'not an ID' => [['exclude_deciders_of' => ['clerk review']], 'Human task separation of duties must name tasks by their IDs.'],
+    'unknown task' => [['exclude_deciders_of' => ['019a0000-0000-7000-8000-000000000999']], 'A human task can only exclude the deciders of other human tasks in the same workflow.'],
+    'itself' => [['exclude_deciders_of' => ['019a0000-0000-7000-8000-000000000912']], 'A human task can only exclude the deciders of other human tasks in the same workflow.'],
+    'not a human task' => [['exclude_deciders_of' => ['019a0000-0000-7000-8000-000000000910']], 'A human task can only exclude the deciders of other human tasks in the same workflow.'],
+]);

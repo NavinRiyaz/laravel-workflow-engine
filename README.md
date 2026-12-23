@@ -275,6 +275,31 @@ While a task waits, it can move without changing the vote count (ADR-082):
 A task never moves to someone who already has a place on it, so nobody
 gets two votes. Each move records who did it and why.
 
+### Who must not decide
+
+`separation_of_duties` keeps people with a conflict away from a task
+(ADR-083):
+
+```json
+{
+    "outcomes": ["approved", "rejected"],
+    "assignees": [{"type": "role", "id": "directors"}],
+    "separation_of_duties": {"exclude_starter": true, "exclude_deciders_of": ["<clerk review task ID>"]}
+}
+```
+
+- `exclude_starter`: whoever started the workflow cannot decide. The API
+  records the logged-in user; from PHP pass `startedBy` to `start()` or
+  `StartWorkflow::execute()`.
+- `exclude_deciders_of`: whoever decided those earlier tasks cannot decide
+  this one, including anyone a delegate decided for.
+- Excluded people are left out when the task is assigned
+  (`human_task.assignee_excluded`), and the task cannot be reassigned or
+  delegated to them.
+
+Conflicts that depend on your own data, such as relatives of the
+applicant, belong in your `workflow.decide` and `workflow.delegate` gates.
+
 `title` is optional: the name runtime screens show for the task (at most
 100 characters). `resubmission_assignment` is `previous_assignee` (default),
 `node_assignment` or `specific_assignee` (with a `specific_assignee`
@@ -489,7 +514,7 @@ generated one):
 | Code | Status |
 |---|---|
 | `unauthenticated` | 401 |
-| `forbidden`, `not_assigned` | 403 |
+| `forbidden`, `not_assigned`, `separation_of_duties` | 403 |
 | `workflow_not_found`, `workflow_version_not_found`, `workflow_instance_not_found`, `not_found` | 404 |
 | `workflow_key_taken`, `workflow_retired`, `draft_already_exists`, `workflow_version_not_draft`, `workflow_version_conflict` | 409 |
 | `no_published_version`, `task_not_waiting`, `workflow_not_returned`, `loop_limit_reached`, `workflow_instance_conflict`, `workflow_finished`, `assignment_conflict` | 409 |

@@ -236,7 +236,9 @@ function HistoryItem({ entry, actorLabel }: { entry: HistoryEntry; actorLabel: A
     <li>
       <span>
         {text}
-        {(entry.type === 'human_task.assigned' || entry.type === 'human_task.assignee_added') && <> {person('assignee')}</>}
+        {(entry.type === 'human_task.assigned' || entry.type === 'human_task.assignee_added' || entry.type === 'human_task.assignee_excluded') && (
+          <> {person('assignee')}</>
+        )}
         {entry.type === 'human_task.reassigned' && (
           <>
             {' '}

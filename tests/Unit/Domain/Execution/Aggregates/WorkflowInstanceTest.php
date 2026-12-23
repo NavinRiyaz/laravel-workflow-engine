@@ -352,3 +352,22 @@ it('allows a returned instance to be cancelled', function (): void {
 
     expect($instance->status())->toBe(WorkflowInstanceStatus::Cancelled);
 });
+
+it('records who started it and refuses a blank starter', function (): void {
+    $instance = new WorkflowInstance(
+        id: PublicId::fromString('019a0000-0000-7000-8000-000000000970'),
+        workflowVersionId: PublicId::fromString('019a0000-0000-7000-8000-000000000971'),
+        subjectType: 'application',
+        subjectId: '1001',
+        startedBy: 'applicant:1',
+    );
+
+    expect($instance->startedBy())->toBe('applicant:1')
+        ->and(fn () => new WorkflowInstance(
+            id: PublicId::fromString('019a0000-0000-7000-8000-000000000972'),
+            workflowVersionId: PublicId::fromString('019a0000-0000-7000-8000-000000000971'),
+            subjectType: 'application',
+            subjectId: '1001',
+            startedBy: ' ',
+        ))->toThrow(DomainException::class, 'A workflow instance starter cannot be blank.');
+});

@@ -41,7 +41,7 @@ final readonly class InstanceController
 
         $this->gate->authorize('workflow.start', [new WorkflowSubject($input['subject_type'], $input['subject_id']), $key]);
 
-        $state = $startWorkflow->execute($key, $input['subject_type'], $input['subject_id'], $input['context'] ?? []);
+        $state = $startWorkflow->execute($key, $input['subject_type'], $input['subject_id'], $input['context'] ?? [], $this->actor($request));
 
         return $this->instanceResponse($state->instance()->id())->setStatusCode(201);
     }

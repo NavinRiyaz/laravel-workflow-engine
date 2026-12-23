@@ -304,3 +304,14 @@ it('lets an administrator reassign a task and add an assignee', function (): voi
 
     expect(array_column($history, 'type'))->toContain('human_task.reassigned', 'human_task.assignee_added');
 });
+
+it('records the logged-in user as the one who started the workflow', function (): void {
+    allowWorkflowAbilities(...RUNTIME_ABILITIES);
+    actingAsUser($this, 42);
+    $instanceId = startApplication($this);
+
+    $history = $this->getJson(API."/instances/{$instanceId}/history")->json('data');
+
+    expect($history[0]['type'])->toBe('workflow.started')
+        ->and($history[0]['actor'])->toBe('42');
+});

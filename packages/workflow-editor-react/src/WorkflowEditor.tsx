@@ -114,6 +114,13 @@ function Editor({ client, initialVersion, layout, onReload }: EditorProps) {
 
   const readOnly = version.status !== 'draft';
   const selectedNode = nodes.find((node) => node.selected);
+  const humanTasks = nodes
+    .filter((node) => node.data.workflowNode.type === 'core.human_task')
+    .map((node) => {
+      const title = node.data.workflowNode.configuration['title'];
+
+      return { id: node.id, title: typeof title === 'string' && title !== '' ? title : 'Untitled human task' };
+    });
   const selectedEdge = selectedNode === undefined ? edges.find((edge) => edge.selected) : undefined;
   const edgeSource = nodes.find((node) => node.id === selectedEdge?.source);
 
@@ -310,6 +317,7 @@ function Editor({ client, initialVersion, layout, onReload }: EditorProps) {
           edge={selectedEdge}
           edgeSource={edgeSource}
           readOnly={readOnly}
+          humanTasks={humanTasks}
           onNodeChange={changeNode}
           onEdgeChange={changeEdge}
           onDelete={deleteSelected}

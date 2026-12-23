@@ -555,6 +555,10 @@ Support configurable conflict-of-interest restrictions.
 
 Evaluate restrictions during assignment resolution and immediately before sensitive actions.
 
+Human tasks configure workflow-defined rules (excluding the starter and the
+deciders of earlier tasks); host-specific conflicts stay in host gates
+(ADR-083).
+
 ## 12. Return and resubmission architecture
 
 A return for applicant clarification is a non-terminal suspension. It is

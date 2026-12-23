@@ -1293,6 +1293,32 @@ separate entity.
 - Standing delegations for a period ("all my tasks while I am on leave")
   are not part of this version.
 
+### ADR-083 — Separation of duties for human tasks
+
+**Status:** Accepted
+
+Implements ADR-026 and the conflict-of-interest part of ADR-025.
+
+- A human task may configure `separation_of_duties`:
+  `{"exclude_starter": true, "exclude_deciders_of": ["<task ID>"]}`. Both
+  are off by default. `exclude_deciders_of` must name other human tasks of
+  the same version; a task cannot exclude its own earlier deciders in this
+  version.
+- `exclude_starter` excludes whoever started the workflow. Instances record
+  it in `started_by` (new column; the API uses the logged-in user, PHP
+  callers pass it to `start()`), and it is the actor of `workflow.started`.
+  Instances without a known starter are not affected.
+- `exclude_deciders_of` excludes everyone who chose an outcome on those
+  tasks, including the assignee a delegate decided for.
+- The engine checks the rules when it assigns the task (excluded people
+  are left out and `human_task.assignee_excluded` is recorded with the
+  rule), when a task is reassigned, delegated or given an extra assignee,
+  and again before a decision. A refusal is `SeparationOfDutiesViolation`
+  (HTTP 403 `separation_of_duties`).
+- Conflicts that depend on host data (relatives, departments) stay in the
+  host's gates, which already receive the record and, for delegation, the
+  delegate. Host authorization remains authoritative.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

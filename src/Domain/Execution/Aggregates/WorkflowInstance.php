@@ -29,11 +29,16 @@ final class WorkflowInstance
         private readonly string $subjectType,
         private readonly string $subjectId,
         ?ExecutionContext $executionContext = null,
+        private readonly ?string $startedBy = null,
     ) {
         if (trim($subjectType) === '' || trim($subjectId) === '') {
             throw new DomainException(
                 'A workflow instance requires a valid business subject reference.'
             );
+        }
+
+        if ($startedBy !== null && trim($startedBy) === '') {
+            throw new DomainException('A workflow instance starter cannot be blank.');
         }
 
         $this->status = WorkflowInstanceStatus::Pending;
@@ -50,6 +55,7 @@ final class WorkflowInstance
         ?DateTimeImmutable $cancelledAt = null,
         ?string $cancelledBy = null,
         ?string $cancellationReason = null,
+        ?string $startedBy = null,
     ): self {
         $metadataProvided = $cancelledAt !== null
             || $cancelledBy !== null
@@ -75,6 +81,7 @@ final class WorkflowInstance
             $subjectType,
             $subjectId,
             $executionContext,
+            $startedBy,
         );
 
         $instance->status = $status;
@@ -106,6 +113,14 @@ final class WorkflowInstance
     public function subjectId(): string
     {
         return $this->subjectId;
+    }
+
+    /**
+     * Who started the workflow, when known (ADR-083).
+     */
+    public function startedBy(): ?string
+    {
+        return $this->startedBy;
     }
 
     public function status(): WorkflowInstanceStatus

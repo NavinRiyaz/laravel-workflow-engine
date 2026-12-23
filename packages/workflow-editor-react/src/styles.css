@@ -113,6 +113,13 @@
   color: #64748b;
 }
 
+.wfe-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: normal;
+}
+
 .wfe-field {
   display: flex;
   flex-direction: column;

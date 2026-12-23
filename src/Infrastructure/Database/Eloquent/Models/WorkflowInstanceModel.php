@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property-read int $workflow_version_id
  * @property-read string $subject_type
  * @property-read string $subject_id
+ * @property-read string|null $started_by
  * @property-read string $status
  * @property-read array<string, mixed> $context
  * @property-read int $context_version

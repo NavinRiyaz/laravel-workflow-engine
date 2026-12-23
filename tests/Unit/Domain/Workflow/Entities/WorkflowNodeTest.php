@@ -190,3 +190,18 @@ it('rejects malformed assignment configuration', function (array $configuration,
     'unknown policy' => [['resubmission_assignment' => 'anyone'], 'resubmissionAssignment', 'A human task has an unknown resubmission assignment policy.'],
     'missing specific assignee' => [[], 'specificAssignee', 'An assignment target must contain a type and an id.'],
 ]);
+
+it('reads its separation of duties, excluding nobody by default', function (): void {
+    $id = PublicId::fromString('019a0000-0000-7000-8000-000000000960');
+    $earlier = '019a0000-0000-7000-8000-000000000961';
+
+    $none = (new WorkflowNode($id, NodeType::humanTask(), []))->separationOfDuties();
+    $rules = (new WorkflowNode($id, NodeType::humanTask(), [
+        'separation_of_duties' => ['exclude_starter' => true, 'exclude_deciders_of' => [$earlier]],
+    ]))->separationOfDuties();
+
+    expect($none->excludeStarter())->toBeFalse()
+        ->and($none->excludeDecidersOf())->toBe([])
+        ->and($rules->excludeStarter())->toBeTrue()
+        ->and($rules->excludeDecidersOf()[0]->toString())->toBe($earlier);
+});

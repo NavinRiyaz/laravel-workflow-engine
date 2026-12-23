@@ -71,6 +71,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 'workflow_version_id' => $version->getKey(),
                 'subject_type' => $state->instance()->subjectType(),
                 'subject_id' => $state->instance()->subjectId(),
+                'started_by' => $state->instance()->startedBy(),
                 'status' => $state->instance()->status()->value,
                 'context' => $state->instance()->executionContext()->data(),
                 'context_version' => $state->instance()->executionContext()->version(),
@@ -142,6 +143,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
             cancelledAt: $instance->cancelled_at,
             cancelledBy: $instance->cancelled_by,
             cancellationReason: $instance->cancellation_reason,
+            startedBy: $instance->started_by,
         );
 
         $nodeIds = $this->nodeIdMap((int) $version->getKey());

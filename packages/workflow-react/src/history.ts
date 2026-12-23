@@ -33,6 +33,8 @@ export function describe(entry: HistoryEntry): string | null {
       return 'Delegation taken back';
     case 'human_task.assignee_added':
       return 'Assignee added:';
+    case 'human_task.assignee_excluded':
+      return text('rule') === 'exclude_starter' ? 'Left out because they started the workflow:' : 'Left out because they decided an earlier task:';
     case 'human_task.completed':
       return humanize(text('outcome'));
     case 'human_task.returned':

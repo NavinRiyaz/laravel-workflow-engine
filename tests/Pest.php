@@ -180,3 +180,33 @@ function currentNodeOf(PublicId $instanceId): string
 
     return $state->executionTokens()[0]->currentWorkflowNodeId()->toString();
 }
+
+/**
+ * @return array<string, mixed>
+ */
+function lastEventData(PublicId $instanceId, string $type): array
+{
+    $instance = WorkflowInstanceModel::query()->where('public_id', $instanceId->toString())->sole();
+    $data = WorkflowHistoryModel::query()
+        ->where('workflow_instance_id', $instance->id)
+        ->where('event_type', $type)
+        ->orderByDesc('id')
+        ->value('data');
+
+    return is_string($data) ? json_decode($data, true) : (array) $data;
+}
+
+/**
+ * @return list<?string> The actor of each event of the given type, oldest first.
+ */
+function eventActors(PublicId $instanceId, string $type): array
+{
+    $instance = WorkflowInstanceModel::query()->where('public_id', $instanceId->toString())->sole();
+
+    return WorkflowHistoryModel::query()
+        ->where('workflow_instance_id', $instance->id)
+        ->where('event_type', $type)
+        ->orderBy('id')
+        ->pluck('actor')
+        ->all();
+}

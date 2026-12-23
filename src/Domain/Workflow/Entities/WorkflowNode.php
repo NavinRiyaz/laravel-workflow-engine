@@ -10,6 +10,7 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\ResubmissionAssignment;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\ApprovalRule;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\AssignmentTarget;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\SeparationOfDuties;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\WorkflowConfiguration;
 
 final readonly class WorkflowNode
@@ -123,6 +124,20 @@ final readonly class WorkflowNode
         return array_key_exists('approval', $configuration)
             ? ApprovalRule::fromConfiguration($configuration['approval'])
             : ApprovalRule::any();
+    }
+
+    /**
+     * Who must not decide this human task (ADR-083); nobody by default.
+     *
+     * @throws DomainException When the rules are malformed.
+     */
+    public function separationOfDuties(): SeparationOfDuties
+    {
+        $configuration = $this->configuration();
+
+        return array_key_exists('separation_of_duties', $configuration)
+            ? SeparationOfDuties::fromConfiguration($configuration['separation_of_duties'])
+            : SeparationOfDuties::none();
     }
 
     /**

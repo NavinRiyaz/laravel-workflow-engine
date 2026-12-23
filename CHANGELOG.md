@@ -5,7 +5,20 @@ All notable changes to this package are documented here. The format follows
 uses [Semantic Versioning](https://semver.org/). Before 1.0, minor versions
 may contain breaking changes.
 
-## [0.6.0]
+## [Unreleased]
+
+### Added
+
+- Separation of duties (ADR-083): a human task can exclude whoever started
+  the workflow and whoever decided earlier tasks. Excluded people are left
+  out of the assignment (`human_task.assignee_excluded`) and refused when a
+  task is moved to them or when they decide (`403 separation_of_duties`).
+- Workflow instances record who started them (`started_by`, new
+  migration). The API uses the logged-in user; `start()` and
+  `StartWorkflow::execute()` accept an optional `startedBy`, which is also
+  the actor of `workflow.started`.
+
+## [0.7.0] - 2026-12-23
 
 ### Added
 
@@ -131,7 +144,8 @@ First alpha release of the core engine.
 - Continuous integration on SQLite (Laravel 12 and 13), PostgreSQL 18 and
   MySQL 8.4.
 
-[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.3.0...v0.4.0

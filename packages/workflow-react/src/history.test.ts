@@ -26,6 +26,8 @@ group('history wording', () => {
     expect(describe(entry('human_task.approval_unreachable'))).toBe('Not enough assignees to reach the required approvals');
     expect(describe(entry('human_task.delegation_revoked'))).toBe('Delegation taken back');
     expect(describe(entry('human_task.assignee_added'))).toBe('Assignee added:');
+    expect(describe(entry('human_task.assignee_excluded', { rule: 'exclude_starter' }))).toBe('Left out because they started the workflow:');
+    expect(describe(entry('human_task.assignee_excluded', { rule: 'exclude_deciders_of' }))).toBe('Left out because they decided an earlier task:');
   });
 
   it('leaves out technical entries', () => {

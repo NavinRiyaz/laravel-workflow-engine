@@ -29,7 +29,7 @@ final readonly class StartWorkflow
      *
      * @throws NoPublishedVersion
      */
-    public function execute(string $workflowKey, string $subjectType, string $subjectId, array $context = []): ExecutionState
+    public function execute(string $workflowKey, string $subjectType, string $subjectId, array $context = [], ?string $startedBy = null): ExecutionState
     {
         $definition = $this->workflowDefinitions->findByKey($workflowKey)
             ?? throw WorkflowDefinitionNotFound::withKey($workflowKey);
@@ -37,7 +37,7 @@ final readonly class StartWorkflow
         // Versions are listed newest first.
         foreach ($this->catalog->versionsOf($definition->id()) as $version) {
             if ($version->status() === WorkflowVersionStatus::Published) {
-                $state = $this->executions->start($version->id(), $subjectType, $subjectId, $context);
+                $state = $this->executions->start($version->id(), $subjectType, $subjectId, $context, $startedBy);
 
                 return $this->executions->run($state->instance()->id());
             }

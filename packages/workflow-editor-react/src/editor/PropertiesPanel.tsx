@@ -2,7 +2,7 @@ import type { Edge, Node } from '@xyflow/react';
 import type { EdgeData, NodeData } from '../canvas/toFlow';
 import type { Configuration, TransitionType } from '../types';
 import { withKey } from './configuration';
-import { JsonField, ListField, SelectField, TextField } from './fields';
+import { CheckboxField, JsonField, ListField, SelectField, TextField } from './fields';
 
 interface PropertiesPanelProps {
   node: Node<NodeData> | undefined;
@@ -10,6 +10,8 @@ interface PropertiesPanelProps {
   /** The source node of the selected connection, for its outcomes. */
   edgeSource: Node<NodeData> | undefined;
   readOnly: boolean;
+  /** Every human task of the version, for separation of duties. */
+  humanTasks: Array<{ id: string; title: string }>;
   onNodeChange: (configuration: Configuration) => void;
   onEdgeChange: (type: TransitionType, configuration: Configuration) => void;
   onDelete: () => void;
@@ -62,7 +64,7 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
   );
 }
 
-function NodeFields({ node, onNodeChange, onValidityChange }: PropertiesPanelProps & { node: Node<NodeData> }) {
+function NodeFields({ node, humanTasks, onNodeChange, onValidityChange }: PropertiesPanelProps & { node: Node<NodeData> }) {
   const { type, configuration } = node.data.workflowNode;
   const set = (key: string, value: unknown) => onNodeChange(withKey(configuration, key, value));
 
@@ -149,6 +151,11 @@ function NodeFields({ node, onNodeChange, onValidityChange }: PropertiesPanelPro
             onValidityChange={(valid) => onValidityChange(`${node.id}:specific_assignee`, valid)}
           />
         )}
+        <SeparationFields
+          rules={separationOf(configuration)}
+          otherTasks={humanTasks.filter((task) => task.id !== node.id)}
+          onChange={(rules) => set('separation_of_duties', rules)}
+        />
       </>
     );
   }
@@ -193,6 +200,67 @@ function EdgeFields({ edge, edgeSource, onEdgeChange, onValidityChange }: Proper
       />
     </>
   );
+}
+
+interface Separation {
+  exclude_starter?: boolean;
+  exclude_deciders_of?: string[];
+}
+
+/** Who must not decide the task (ADR-083); the key is removed when nobody is excluded. */
+function SeparationFields({
+  rules,
+  otherTasks,
+  onChange,
+}: {
+  rules: Separation;
+  otherTasks: Array<{ id: string; title: string }>;
+  onChange: (rules: Separation | undefined) => void;
+}) {
+  const deciders = rules.exclude_deciders_of ?? [];
+
+  function change(excludeStarter: boolean, decidersOf: string[]): void {
+    const next: Separation = {
+      ...(excludeStarter ? { exclude_starter: true } : {}),
+      ...(decidersOf.length > 0 ? { exclude_deciders_of: decidersOf } : {}),
+    };
+
+    onChange(Object.keys(next).length === 0 ? undefined : next);
+  }
+
+  return (
+    <div className="wfe-field">
+      <span>Who must not decide</span>
+      <CheckboxField
+        label="The person who started the workflow"
+        checked={rules.exclude_starter === true}
+        onChange={(checked) => change(checked, deciders)}
+      />
+      {otherTasks.map((task) => (
+        <CheckboxField
+          key={task.id}
+          label={`Whoever decided: ${task.title}`}
+          checked={deciders.includes(task.id)}
+          onChange={(checked) => change(rules.exclude_starter === true, checked ? [...deciders, task.id] : deciders.filter((id) => id !== task.id))}
+        />
+      ))}
+    </div>
+  );
+}
+
+function separationOf(configuration: Configuration): Separation {
+  const rules = configuration['separation_of_duties'];
+
+  if (typeof rules !== 'object' || rules === null || Array.isArray(rules)) {
+    return {};
+  }
+
+  const { exclude_starter: excludeStarter, exclude_deciders_of: decidersOf } = rules as Record<string, unknown>;
+
+  return {
+    ...(excludeStarter === true ? { exclude_starter: true } : {}),
+    ...(Array.isArray(decidersOf) ? { exclude_deciders_of: decidersOf.filter((id): id is string => typeof id === 'string') } : {}),
+  };
 }
 
 interface Approval {

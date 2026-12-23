@@ -22,6 +22,7 @@ use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\NotAssignedToTask;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\SeparationOfDutiesViolation;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\TaskAssignmentConflict;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowExecutionNotFound;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\WorkflowFinished;
@@ -68,6 +69,7 @@ final readonly class WorkflowExecutionService
         string $subjectType,
         string $subjectId,
         array $context = [],
+        ?string $startedBy = null,
     ): ExecutionState {
         $version = $this->workflowVersionRepository->findById(
             $workflowVersionId,
@@ -105,6 +107,7 @@ final readonly class WorkflowExecutionService
             subjectType: $subjectType,
             subjectId: $subjectId,
             executionContext: new ExecutionContext(data: $context),
+            startedBy: $startedBy,
         );
 
         $execution = NodeExecution::create(
@@ -130,7 +133,7 @@ final readonly class WorkflowExecutionService
                 'workflow_version_id' => $workflowVersionId->toString(),
                 'subject_type' => $subjectType,
                 'subject_id' => $subjectId,
-            ]),
+            ], actor: $startedBy),
         );
     }
 
@@ -625,6 +628,12 @@ final readonly class WorkflowExecutionService
 
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
         $assignment = $this->activeAssignmentOf($state, $nodeExecution, $completedBy);
+        $this->assertNotExcluded($state, $node, $completedBy);
+
+        if ($assignment->onBehalfOf() !== null) {
+            $this->assertNotExcluded($state, $node, $assignment->onBehalfOf());
+        }
+
         $approval = $node->approval();
 
         // An approval vote that does not reach the required count only
@@ -750,7 +759,7 @@ final readonly class WorkflowExecutionService
             fn (TaskAssignment $assignment): bool => $assignment->assignee() === $from,
         ) ?? throw TaskAssignmentConflict::notAssigned($from);
 
-        $state = $this->giveSeatTo($state, $nodeExecution, $to, 'reassigned_from', $from);
+        $state = $this->giveSeatTo($state, $node, $nodeExecution, $to, 'reassigned_from', $from);
         $assignment->reassign();
 
         return $this->save($this->recordEvent(
@@ -784,7 +793,7 @@ final readonly class WorkflowExecutionService
             throw TaskAssignmentConflict::delegateCannotDelegate();
         }
 
-        $state = $this->giveSeatTo($state, $nodeExecution, $to, 'delegated_from', $delegatedBy, onBehalfOf: $delegatedBy);
+        $state = $this->giveSeatTo($state, $node, $nodeExecution, $to, 'delegated_from', $delegatedBy, onBehalfOf: $delegatedBy);
         $assignment->delegate();
 
         return $this->save($this->recordEvent(
@@ -850,7 +859,7 @@ final readonly class WorkflowExecutionService
         [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
 
-        $state = $this->giveSeatTo($state, $nodeExecution, $assignee, 'added_by', $addedBy);
+        $state = $this->giveSeatTo($state, $node, $nodeExecution, $assignee, 'added_by', $addedBy);
 
         return $this->save($this->recordEvent(
             $state,
@@ -917,13 +926,14 @@ final readonly class WorkflowExecutionService
         $state = match ($node->resubmissionAssignment()) {
             ResubmissionAssignment::PreviousAssignee => $this->assign(
                 $state,
+                $node,
                 $nodeExecution,
                 [$previousAssignee],
                 'previous_assignee',
                 $previousAssignee,
             ),
-            ResubmissionAssignment::NodeAssignment => $this->assignTargets($state, $nodeExecution, $node->assignees()),
-            ResubmissionAssignment::SpecificAssignee => $this->assignTargets($state, $nodeExecution, [$node->specificAssignee()]),
+            ResubmissionAssignment::NodeAssignment => $this->assignTargets($state, $node, $nodeExecution, $node->assignees()),
+            ResubmissionAssignment::SpecificAssignee => $this->assignTargets($state, $node, $nodeExecution, [$node->specificAssignee()]),
         };
 
         return $this->save($this->recordUnreachableApproval($state, $nodeExecution, $node));
@@ -996,7 +1006,7 @@ final readonly class WorkflowExecutionService
         );
 
         return $this->save($this->recordUnreachableApproval(
-            $this->assignTargets($state, $nodeExecution, $node->assignees()),
+            $this->assignTargets($state, $node, $nodeExecution, $node->assignees()),
             $nodeExecution,
             $node,
         ));
@@ -1036,12 +1046,14 @@ final readonly class WorkflowExecutionService
      */
     private function assignTargets(
         ExecutionState $state,
+        WorkflowNode $node,
         NodeExecution $nodeExecution,
         array $targets,
     ): ExecutionState {
         foreach ($targets as $target) {
             $state = $this->assign(
                 $state,
+                $node,
                 $nodeExecution,
                 $this->assigneeResolver->resolve($target, $state->instance()),
                 $target->type(),
@@ -1065,6 +1077,7 @@ final readonly class WorkflowExecutionService
      */
     private function assign(
         ExecutionState $state,
+        WorkflowNode $node,
         NodeExecution $nodeExecution,
         array $assignees,
         string $targetType,
@@ -1078,6 +1091,20 @@ final readonly class WorkflowExecutionService
             );
 
             if ($alreadyAssigned) {
+                continue;
+            }
+
+            // Leave out people the task's separation of duties excludes (ADR-083).
+            $excludedBy = $this->excludingRule($state, $node, $assignee);
+
+            if ($excludedBy !== null) {
+                $state = $this->recordEvent(
+                    $state,
+                    WorkflowEventType::HumanTaskAssigneeExcluded,
+                    ['assignee' => $assignee, 'rule' => $excludedBy],
+                    nodeExecution: $nodeExecution,
+                );
+
                 continue;
             }
 
@@ -1168,12 +1195,15 @@ final readonly class WorkflowExecutionService
      */
     private function giveSeatTo(
         ExecutionState $state,
+        WorkflowNode $node,
         NodeExecution $nodeExecution,
         string $assignee,
         string $targetType,
         string $targetId,
         ?string $onBehalfOf = null,
     ): ExecutionState {
+        $this->assertNotExcluded($state, $node, $assignee);
+
         $existing = array_find(
             $this->assignmentsOf($state, $nodeExecution),
             fn (TaskAssignment $assignment): bool => $assignment->assignee() === $assignee,
@@ -1203,6 +1233,72 @@ final readonly class WorkflowExecutionService
         $existing->reactivate($onBehalfOf);
 
         return $state;
+    }
+
+    /**
+     * The separation-of-duties rule that excludes an actor from deciding a
+     * task, or null when none does (ADR-083).
+     */
+    private function excludingRule(ExecutionState $state, WorkflowNode $node, string $actor): ?string
+    {
+        $rules = $node->separationOfDuties();
+
+        if ($rules->excludeStarter() && $state->instance()->startedBy() === $actor) {
+            return 'exclude_starter';
+        }
+
+        if (in_array($actor, $this->decidersOf($state, $rules->excludeDecidersOf()), true)) {
+            return 'exclude_deciders_of';
+        }
+
+        return null;
+    }
+
+    private function assertNotExcluded(ExecutionState $state, WorkflowNode $node, string $actor): void
+    {
+        $rule = $this->excludingRule($state, $node, $actor);
+
+        if ($rule !== null) {
+            throw SeparationOfDutiesViolation::forActor($actor, $rule);
+        }
+    }
+
+    /**
+     * Everyone who decided one of the given tasks: the assignees who chose
+     * an outcome, and anyone a delegate decided for.
+     *
+     * @param  list<PublicId>  $nodeIds
+     * @return list<string>
+     */
+    private function decidersOf(ExecutionState $state, array $nodeIds): array
+    {
+        if ($nodeIds === []) {
+            return [];
+        }
+
+        $executionIds = [];
+
+        foreach ($state->nodeExecutions() as $execution) {
+            if (array_any($nodeIds, fn (PublicId $nodeId): bool => $nodeId->equals($execution->workflowNodeId()))) {
+                $executionIds[] = $execution->id()->toString();
+            }
+        }
+
+        $deciders = [];
+
+        foreach ($state->taskAssignments() as $assignment) {
+            if ($assignment->outcome() === null || ! in_array($assignment->nodeExecutionId()->toString(), $executionIds, true)) {
+                continue;
+            }
+
+            $deciders[] = $assignment->assignee();
+
+            if ($assignment->onBehalfOf() !== null) {
+                $deciders[] = $assignment->onBehalfOf();
+            }
+        }
+
+        return $deciders;
     }
 
     /**
