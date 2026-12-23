@@ -20,6 +20,7 @@ final class GraphValidator
     public function __construct(
         private readonly GraphFingerprint $fingerprinter = new GraphFingerprint,
         private readonly ConditionEvaluator $conditions = new ConditionEvaluator,
+        private readonly ParallelBlockValidator $parallelBlocks = new ParallelBlockValidator,
     ) {}
 
     public function validate(WorkflowVersion $version): GraphValidationResult
@@ -96,6 +97,7 @@ final class GraphValidator
             $endNodes,
         );
 
+        $this->parallelBlocks->validate($version);
         $this->validateHumanTaskOutcomes($version);
         $this->validateHumanTaskApprovals($version);
         $this->validateHumanTaskAssignments($version);

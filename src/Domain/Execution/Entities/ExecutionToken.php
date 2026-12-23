@@ -22,6 +22,7 @@ final class ExecutionToken
         private ExecutionTokenStatus $status,
         private int $attemptCount = 0,
         ?ExecutionLease $lease = null,
+        private readonly ?PublicId $splitExecutionId = null,
     ) {
         if ($attemptCount < 0) {
             throw new InvalidArgumentException(
@@ -51,12 +52,14 @@ final class ExecutionToken
         PublicId $id,
         PublicId $workflowInstanceId,
         PublicId $initialWorkflowNodeId,
+        ?PublicId $splitExecutionId = null,
     ): self {
         return new self(
             id: $id,
             workflowInstanceId: $workflowInstanceId,
             currentWorkflowNodeId: $initialWorkflowNodeId,
             status: ExecutionTokenStatus::Created,
+            splitExecutionId: $splitExecutionId,
         );
     }
 
@@ -67,6 +70,7 @@ final class ExecutionToken
         ExecutionTokenStatus $status,
         int $attemptCount = 0,
         ?ExecutionLease $lease = null,
+        ?PublicId $splitExecutionId = null,
     ): self {
         return new self(
             id: $id,
@@ -75,6 +79,7 @@ final class ExecutionToken
             status: $status,
             attemptCount: $attemptCount,
             lease: $lease,
+            splitExecutionId: $splitExecutionId,
         );
     }
 
@@ -91,6 +96,15 @@ final class ExecutionToken
     public function currentWorkflowNodeId(): PublicId
     {
         return $this->currentWorkflowNodeId;
+    }
+
+    /**
+     * The node execution of the parallel split that started this branch,
+     * or null for the main path (ADR-084).
+     */
+    public function splitExecutionId(): ?PublicId
+    {
+        return $this->splitExecutionId;
     }
 
     public function status(): ExecutionTokenStatus

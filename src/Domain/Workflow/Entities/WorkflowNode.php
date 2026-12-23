@@ -9,6 +9,7 @@ use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\Enums\ResubmissionAssignment;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\ApprovalRule;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\AssignmentTarget;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\JoinRule;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\SeparationOfDuties;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\WorkflowConfiguration;
@@ -124,6 +125,16 @@ final readonly class WorkflowNode
         return array_key_exists('approval', $configuration)
             ? ApprovalRule::fromConfiguration($configuration['approval'])
             : ApprovalRule::any();
+    }
+
+    /**
+     * How many branches this join waits for (ADR-084); all by default.
+     *
+     * @throws DomainException When the rule is malformed.
+     */
+    public function joinRule(): JoinRule
+    {
+        return JoinRule::fromConfiguration($this->configuration());
     }
 
     /**

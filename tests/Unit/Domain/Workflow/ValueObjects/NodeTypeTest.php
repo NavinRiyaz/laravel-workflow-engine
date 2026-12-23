@@ -11,6 +11,8 @@ it('creates each core node type from its identifier', function (string $value): 
     'human task' => 'core.human_task',
     'action' => 'core.action',
     'end' => 'core.end',
+    'parallel split' => 'core.parallel',
+    'join' => 'core.join',
 ]);
 
 it('rejects node types that are not core node types', function (string $value): void {
@@ -28,7 +30,9 @@ it('creates the core node types through named constructors', function (): void {
     expect(NodeType::start()->value())->toBe('core.start')
         ->and(NodeType::humanTask()->value())->toBe('core.human_task')
         ->and(NodeType::action()->value())->toBe('core.action')
-        ->and(NodeType::end()->value())->toBe('core.end');
+        ->and(NodeType::end()->value())->toBe('core.end')
+        ->and(NodeType::parallel()->value())->toBe('core.parallel')
+        ->and(NodeType::join()->value())->toBe('core.join');
 });
 
 it('classifies each core node type', function (): void {
@@ -38,7 +42,10 @@ it('classifies each core node type', function (): void {
         ->and(NodeType::end()->isEnd())->toBeTrue()
         ->and(NodeType::action()->isHumanTask())->toBeFalse()
         ->and(NodeType::humanTask()->isAction())->toBeFalse()
-        ->and(NodeType::start()->isEnd())->toBeFalse();
+        ->and(NodeType::start()->isEnd())->toBeFalse()
+        ->and(NodeType::parallel()->isParallel())->toBeTrue()
+        ->and(NodeType::join()->isJoin())->toBeTrue()
+        ->and(NodeType::join()->isParallel())->toBeFalse();
 });
 
 it('compares node types by value', function (): void {

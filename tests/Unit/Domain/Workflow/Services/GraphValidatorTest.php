@@ -162,62 +162,9 @@ it('detects cycles in disconnected graph components', function () {
         ->toThrow(DomainException::class);
 });
 
-it('accepts parallel branches that converge without cycles', function () {
-    $ids = [
-        '019a0000-0000-7000-8000-000000000001',
-        '019a0000-0000-7000-8000-000000000002',
-        '019a0000-0000-7000-8000-000000000003',
-        '019a0000-0000-7000-8000-000000000004',
-        '019a0000-0000-7000-8000-000000000005',
-    ];
-
-    $nodes = array_map(
-        fn (int $index, string $id): WorkflowNode => new WorkflowNode(
-            PublicId::fromString($id),
-            match ($index) {
-                0 => NodeType::start(),
-                4 => NodeType::end(),
-                default => NodeType::action(),
-            },
-            ['action' => 'tests.review'],
-        ),
-        array_keys($ids),
-        $ids,
-    );
-
-    $transitions = [
-        [$nodes[0], $nodes[1]],
-        [$nodes[0], $nodes[2]],
-        [$nodes[1], $nodes[3]],
-        [$nodes[2], $nodes[3]],
-        [$nodes[3], $nodes[4]],
-    ];
-
-    $workflowTransitions = [];
-
-    foreach ($transitions as $index => [$source, $target]) {
-        $workflowTransitions[] = new WorkflowTransition(
-            PublicId::fromString(sprintf(
-                '019a0000-0000-7000-8000-%012d',
-                $index + 10,
-            )),
-            $source->id(),
-            $target->id(),
-            $index < 2 ? TransitionType::Parallel : TransitionType::Exclusive,
-            [],
-        );
-    }
-
-    $version = WorkflowVersion::reconstitute(
-        PublicId::fromString('019a0000-0000-7000-8000-000000000006'),
-        PublicId::fromString('019a0000-0000-7000-8000-000000000007'),
-        WorkflowVersionStatus::Draft,
-        $nodes,
-        $workflowTransitions,
-    );
-
-    expect(fn () => (new GraphValidator)->validate($version))
-        ->not->toThrow(DomainException::class);
+it('accepts parallel branches that meet at their join', function (): void {
+    expect((new GraphValidator)->validate(createParallelVersion()))
+        ->toBeInstanceOf(GraphValidationResult::class);
 });
 
 it('rejects a node connected to itself', function () {
@@ -992,4 +939,106 @@ it('rejects invalid separation of duties', function (mixed $rules, string $messa
     'unknown task' => [['exclude_deciders_of' => ['019a0000-0000-7000-8000-000000000999']], 'A human task can only exclude the deciders of other human tasks in the same workflow.'],
     'itself' => [['exclude_deciders_of' => ['019a0000-0000-7000-8000-000000000912']], 'A human task can only exclude the deciders of other human tasks in the same workflow.'],
     'not a human task' => [['exclude_deciders_of' => ['019a0000-0000-7000-8000-000000000910']], 'A human task can only exclude the deciders of other human tasks in the same workflow.'],
+]);
+
+/**
+ * Start -> split -> (task A, task B) -> join -> end, adjusted by $change.
+ *
+ * Node IDs: start 0a10, split 0a11, task A 0a12, task B 0a13, join 0a14, end 0a15.
+ *
+ * @param  array<string, mixed>  $joinConfiguration
+ * @param  ?Closure(WorkflowVersion): void  $change
+ */
+function createParallelVersion(array $joinConfiguration = [], ?Closure $change = null): WorkflowVersion
+{
+    $id = fn (string $suffix): PublicId => PublicId::fromString('019a0000-0000-7000-8000-'.str_pad($suffix, 12, '0', STR_PAD_LEFT));
+    $version = new WorkflowVersion($id('0a00'), $id('0a01'));
+    $task = ['outcomes' => ['done'], 'assignees' => [['type' => 'role', 'id' => 'reviewers']]];
+
+    $version->addNode(new WorkflowNode($id('0a10'), NodeType::start(), []));
+    $version->addNode(new WorkflowNode($id('0a11'), NodeType::parallel(), []));
+    $version->addNode(new WorkflowNode($id('0a12'), NodeType::humanTask(), $task));
+    $version->addNode(new WorkflowNode($id('0a13'), NodeType::humanTask(), $task));
+    $version->addNode(new WorkflowNode($id('0a14'), NodeType::join(), $joinConfiguration));
+    $version->addNode(new WorkflowNode($id('0a15'), NodeType::end(), []));
+
+    $connect = function (string $from, string $to, TransitionType $type = TransitionType::Exclusive, array $configuration = []) use ($version, $id): void {
+        $version->addTransition(new WorkflowTransition($id('0b'.substr($from, 2).substr($to, 2)), $id($from), $id($to), $type, $configuration));
+    };
+
+    $connect('0a10', '0a11');
+    $connect('0a11', '0a12', TransitionType::Parallel);
+    $connect('0a11', '0a13', TransitionType::Parallel);
+    $connect('0a12', '0a14', configuration: ['outcome' => 'done']);
+    $connect('0a13', '0a14', configuration: ['outcome' => 'done']);
+    $connect('0a14', '0a15');
+
+    if ($change !== null) {
+        $change($version, $connect, $id);
+    }
+
+    return $version;
+}
+
+it('rejects parallel blocks that are not structured', function (Closure $change, string $message): void {
+    expect(fn () => (new GraphValidator)->validate(createParallelVersion(change: $change)))
+        ->toThrow(DomainException::class, $message);
+})->with([
+    'a split with one branch' => [
+        function (WorkflowVersion $version, Closure $connect, Closure $id): void {
+            $version->removeTransition($id('0b1113'));
+            $version->removeTransition($id('0b1314'));
+            $version->removeNode($id('0a13'));
+        },
+        'A parallel split needs at least two branches.',
+    ],
+    'a non-parallel connection from a split' => [
+        fn (WorkflowVersion $version, Closure $connect, Closure $id) => $version->replaceTransition(new WorkflowTransition($id('0b1113'), $id('0a11'), $id('0a13'), TransitionType::Exclusive, [])),
+        'Only the connections of a parallel split are parallel, and all of them must be.',
+    ],
+    'a parallel connection elsewhere' => [
+        fn (WorkflowVersion $version, Closure $connect, Closure $id) => $version->replaceTransition(new WorkflowTransition($id('0b1415'), $id('0a14'), $id('0a15'), TransitionType::Parallel, [])),
+        'Only the connections of a parallel split are parallel, and all of them must be.',
+    ],
+    'a condition on a split connection' => [
+        fn (WorkflowVersion $version, Closure $connect, Closure $id) => $version->replaceTransition(new WorkflowTransition($id('0b1113'), $id('0a11'), $id('0a13'), TransitionType::Parallel, ['condition' => ['field' => 'a', 'operator' => 'exists']])),
+        'The connections of a parallel split cannot have conditions, outcomes or loops.',
+    ],
+    'a branch that ends the workflow' => [
+        function (WorkflowVersion $version, Closure $connect, Closure $id): void {
+            $version->addNode(new WorkflowNode($id('0a16'), NodeType::end(), []));
+            $version->replaceNode(new WorkflowNode($id('0a13'), NodeType::humanTask(), ['outcomes' => ['done', 'stop'], 'assignees' => [['type' => 'role', 'id' => 'reviewers']]]));
+            $connect('0a13', '0a16', configuration: ['outcome' => 'stop']);
+        },
+        'Every branch of a parallel split must lead to its join.',
+    ],
+    'branches that share a step' => [
+        fn (WorkflowVersion $version, Closure $connect, Closure $id) => $version->replaceTransition(new WorkflowTransition($id('0b1214'), $id('0a12'), $id('0a13'), TransitionType::Exclusive, ['outcome' => 'done'])),
+        'Parallel branches cannot share steps.',
+    ],
+    'a join without a split' => [
+        function (WorkflowVersion $version, Closure $connect, Closure $id): void {
+            $version->addNode(new WorkflowNode($id('0a16'), NodeType::join(), []));
+            $version->removeTransition($id('0b1415'));
+            $connect('0a14', '0a16');
+            $connect('0a16', '0a15');
+        },
+        'A join must close exactly one parallel split.',
+    ],
+    'a threshold above the branches' => [
+        fn (WorkflowVersion $version, Closure $connect, Closure $id) => $version->replaceNode(new WorkflowNode($id('0a14'), NodeType::join(), ['policy' => 'threshold', 'count' => 3])),
+        'A threshold join cannot need more branches than its parallel split has.',
+    ],
+    'an unknown join policy' => [
+        fn (WorkflowVersion $version, Closure $connect, Closure $id) => $version->replaceNode(new WorkflowNode($id('0a14'), NodeType::join(), ['policy' => 'most'])),
+        'A join policy must be all, any or threshold.',
+    ],
+]);
+
+it('accepts any and threshold joins', function (array $configuration): void {
+    expect((new GraphValidator)->validate(createParallelVersion($configuration)))
+        ->toBeInstanceOf(GraphValidationResult::class);
+})->with([
+    'any' => [['policy' => 'any']],
+    'threshold' => [['policy' => 'threshold', 'count' => 2]],
 ]);

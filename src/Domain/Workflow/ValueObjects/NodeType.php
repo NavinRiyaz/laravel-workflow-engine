@@ -21,11 +21,19 @@ final readonly class NodeType
 
     public const END = 'core.end';
 
+    /** Starts every outgoing branch at once (ADR-084). */
+    public const PARALLEL = 'core.parallel';
+
+    /** Waits for the branches of its parallel split (ADR-084). */
+    public const JOIN = 'core.join';
+
     private const SUPPORTED = [
         self::START,
         self::HUMAN_TASK,
         self::ACTION,
         self::END,
+        self::PARALLEL,
+        self::JOIN,
     ];
 
     public function __construct(
@@ -57,6 +65,26 @@ final readonly class NodeType
     public static function end(): self
     {
         return new self(self::END);
+    }
+
+    public static function parallel(): self
+    {
+        return new self(self::PARALLEL);
+    }
+
+    public static function join(): self
+    {
+        return new self(self::JOIN);
+    }
+
+    public function isParallel(): bool
+    {
+        return $this->value === self::PARALLEL;
+    }
+
+    public function isJoin(): bool
+    {
+        return $this->value === self::JOIN;
     }
 
     public function isStart(): bool

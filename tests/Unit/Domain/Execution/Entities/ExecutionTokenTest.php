@@ -288,3 +288,16 @@ it('resets the attempt count when moving to the next node', function (): void {
         ->and($token->attemptCount())->toBe(0)
         ->and($token->lease())->toBeNull();
 });
+
+it('remembers the parallel split that started a branch', function (): void {
+    $splitExecutionId = PublicId::fromString((string) Uuid::v7());
+    $branch = ExecutionToken::create(
+        id: PublicId::fromString((string) Uuid::v7()),
+        workflowInstanceId: PublicId::fromString((string) Uuid::v7()),
+        initialWorkflowNodeId: PublicId::fromString((string) Uuid::v7()),
+        splitExecutionId: $splitExecutionId,
+    );
+
+    expect($branch->splitExecutionId())->toBe($splitExecutionId)
+        ->and(createExecutionToken()->splitExecutionId())->toBeNull();
+});

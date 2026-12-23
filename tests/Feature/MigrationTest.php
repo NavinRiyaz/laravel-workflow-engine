@@ -102,7 +102,7 @@ it('drops all workflow tables in the correct order during rollback', function ()
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 15,
+        '--step' => 16,
     ]);
 
     expect(Schema::hasTable('workflow_version_layouts'))->toBeFalse()
@@ -318,7 +318,7 @@ it('drops custom-prefixed workflow tables during rollback', function (): void {
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 15,
+        '--step' => 16,
     ]);
 
     expect(Schema::hasTable('iam_version_layouts'))->toBeFalse()
@@ -377,10 +377,16 @@ it('creates the task assignments table with expected columns', function (): void
     ]))->toBeTrue();
 });
 
+it('links branch tokens to the parallel split that started them', function (): void {
+    Artisan::call('migrate:fresh', ['--force' => true]);
+
+    expect(Schema::hasColumn('workflow_execution_tokens', 'split_node_execution_id'))->toBeTrue();
+});
+
 it('gives existing workflows a key, a name and numbered versions', function (): void {
     Artisan::call('migrate:fresh', ['--force' => true]);
     // Roll back to just before the key and number migration.
-    Artisan::call('migrate:rollback', ['--force' => true, '--step' => 5]);
+    Artisan::call('migrate:rollback', ['--force' => true, '--step' => 6]);
 
     $first = DB::table('workflow_definitions')->insertGetId(['public_id' => (string) Str::uuid7(), 'status' => 'active']);
     $second = DB::table('workflow_definitions')->insertGetId(['public_id' => (string) Str::uuid7(), 'status' => 'active']);

@@ -305,9 +305,8 @@ The node-type registry may be extended by trusted package integrations, but
 new node types require explicit execution semantics and a separate design
 decision. Workflow JSON must never instantiate arbitrary PHP classes.
 
-Parallel split/join execution remains a separately designed capability.
-It is not implied by the four initial node types and is not required for the
-initial CAA workflow without a confirmed business use case.
+Parallel split/join execution uses two further node types, `core.parallel`
+and `core.join`, in structured blocks (ADR-084).
 
 ## 7. Editor document and runtime definition
 
@@ -453,7 +452,9 @@ Join policies:
 
 Join evaluation must be atomic to prevent duplicate continuation.
 
-Remaining branch behavior must be explicitly configured.
+Splits and joins form structured blocks, branches run one after another
+within a run, and remaining branches are cancelled once a join completes
+(ADR-084).
 
 ### 9.5 Controlled cycles
 

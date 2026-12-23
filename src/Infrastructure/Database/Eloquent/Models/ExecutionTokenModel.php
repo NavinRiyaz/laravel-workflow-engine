@@ -13,6 +13,7 @@ use Illuminate\Support\Carbon;
  * @property-read int $workflow_instance_id
  * @property-read int $workflow_version_id
  * @property-read int $current_workflow_node_id
+ * @property-read int|null $split_node_execution_id
  * @property-read string $status
  * @property-read string|null $claim_id
  * @property-read Carbon|null $claimed_at

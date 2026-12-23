@@ -489,6 +489,10 @@ Invariants:
 
 ### 4.14 BranchExecution
 
+> **Amended by ADR-084:** branches are implemented as execution tokens of
+> the workflow instance, each linked to the node execution of its split;
+> there is no separate aggregate. The responsibilities below still apply.
+
 **Classification:** Aggregate root.
 
 Represents one parallel split occurrence and coordinates its branches

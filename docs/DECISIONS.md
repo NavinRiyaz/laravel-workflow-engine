@@ -1319,6 +1319,41 @@ Implements ADR-026 and the conflict-of-interest part of ADR-025.
   host's gates, which already receive the record and, for delegation, the
   delegate. Host authorization remains authoritative.
 
+### ADR-084 — Parallel branches and joins
+
+**Status:** Accepted
+
+Implements ADR-029. Amends DOMAIN_MODEL §4.14: there is no separate
+BranchExecution aggregate; branches are execution tokens of the workflow
+instance aggregate.
+
+- Two node types: `core.parallel` (split) and `core.join`. A join's
+  configuration is `{"policy": "all" | "any" | "threshold", "count": n}`;
+  `all` is the default and `count` is only read for `threshold`.
+- Splits form structured blocks, checked at publication: every connection
+  of a split is `parallel` (and only those are), unconditional, at least
+  two; every branch leads to one shared join; branches share no steps;
+  nothing outside a block enters it; loops stay inside one branch; a
+  threshold cannot exceed the branch count. Blocks may nest.
+- At a split the engine starts one token per branch, each remembering the
+  split's node execution (`split_node_execution_id`, new column), and parks
+  the main token as waiting at the split. Branches run one after another
+  within a run; a workflow waits when no token can run and a task or
+  action waits.
+- A branch reaching the join completes. When the arrivals reach the
+  policy's count, the remaining branches (and any nested branches) are
+  cancelled with their steps and assignments, `parallel.joined` is recorded,
+  and the main token continues after the join. Join evaluation happens in
+  the same revision-checked save, so it cannot continue twice.
+- A failing action fails the workflow and cancels every other branch.
+- Returning a task inside a branch returns the whole workflow; the other
+  branches' tasks wait and cannot be decided until resubmission, which
+  re-enters only the returned task.
+- Task actions take an optional task (node) ID; it is required only when
+  several tasks wait (`HumanTaskNotSpecified`).
+- Branches always cancel after `any` or `threshold`; letting them finish is
+  left for a later decision.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

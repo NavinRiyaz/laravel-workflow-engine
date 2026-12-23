@@ -18,6 +18,7 @@ use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionResult;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\ExecutionState;
 use NavinPrakash\LaravelWorkflow\Application\Enums\ExecutionResultStatus;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\ExecutionConcurrencyException;
+use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotSpecified;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\HumanTaskNotWaiting;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\InvalidHumanTaskOutcome;
 use NavinPrakash\LaravelWorkflow\Application\Exceptions\LoopLimitReached;
@@ -293,13 +294,7 @@ final readonly class WorkflowExecutionService
             );
         }
 
-        $token = $this->singleToken($state);
-
-        if ($token->status() !== ExecutionTokenStatus::Running) {
-            throw new LogicException(
-                'Only a running execution token can be recovered.',
-            );
-        }
+        $token = $this->runningToken($state);
 
         $version = $this->findWorkflowVersion($state);
 
@@ -361,14 +356,12 @@ final readonly class WorkflowExecutionService
         ?PublicId $recoveredClaimId = null,
     ): ExecutionState {
         while (true) {
-            $token = $this->singleToken($state);
+            // Branches run one after another: each token runs until it waits,
+            // reaches a join or ends (ADR-084).
+            $token = $this->nextToken($state, $recoveredClaimId !== null);
 
-            if ($token->status() === ExecutionTokenStatus::Waiting) {
-                return $state;
-            }
-
-            if ($token->status() === ExecutionTokenStatus::Completed) {
-                return $state;
+            if ($token === null) {
+                return $this->settle($state, $version);
             }
 
             if ($token->status() === ExecutionTokenStatus::Created) {
@@ -442,8 +435,22 @@ final readonly class WorkflowExecutionService
                 ));
             }
 
+            if ($node->type()->isParallel()) {
+                $state = $this->split($state, $version, $token, $node, $nodeExecution);
+
+                continue;
+            }
+
+            if ($node->type()->isJoin()) {
+                $state = $this->arriveAtJoin($state, $version, $token, $node, $nodeExecution);
+
+                continue;
+            }
+
             if ($node->type()->isHumanTask()) {
-                return $this->waitForHumanTask($state, $token, $node, $nodeExecution);
+                $state = $this->waitForHumanTask($state, $token, $node, $nodeExecution);
+
+                continue;
             }
 
             if ($recoveredClaimId !== null) {
@@ -485,7 +492,7 @@ final readonly class WorkflowExecutionService
                 );
 
                 // Always use entities from the latest persisted state.
-                $token = $this->singleToken($state);
+                $token = $this->tokenById($state, $token->id());
 
                 $nodeExecution = $this->findCurrentNodeExecution(
                     $state,
@@ -511,6 +518,7 @@ final readonly class WorkflowExecutionService
             } catch (Throwable $exception) {
                 $nodeExecution->fail();
                 $token->fail();
+                $this->cancelOtherTokens($state, $token);
                 $state->instance()->fail();
 
                 // Only the exception class is recorded: messages may hold
@@ -536,14 +544,16 @@ final readonly class WorkflowExecutionService
 
             if ($result->status() === ExecutionResultStatus::Waiting) {
                 $nodeExecution->wait($result->output());
-                $state->instance()->wait();
                 $token->wait();
 
-                return $this->saveClaimed(
+                $state = $this->saveClaimed(
                     state: $state,
                     tokenId: $token->id(),
                     claimId: $claimId,
                 );
+                $recoveredClaimId = null;
+
+                continue;
             }
 
             $nodeExecution->complete($result->output());
@@ -571,25 +581,23 @@ final readonly class WorkflowExecutionService
             );
         }
 
-        $token = $this->singleToken($state);
+        $version = $this->findWorkflowVersion($state);
+        $waiting = array_values(array_filter(
+            $state->executionTokens(),
+            fn (ExecutionToken $token): bool => $token->status() === ExecutionTokenStatus::Waiting
+                && $version->node($token->currentWorkflowNodeId())?->type()->isAction() === true,
+        ));
 
-        if ($token->status() !== ExecutionTokenStatus::Waiting) {
+        if (count($waiting) !== 1) {
             throw new LogicException(
-                'The execution token is not waiting.',
+                'Exactly one action must be waiting to resume; a waiting human task must be completed with completeHumanTask().',
             );
         }
 
-        $node = $this->findWorkflowVersion($state)->node(
-            $token->currentWorkflowNodeId(),
-        ) ?? throw new LogicException(
+        $token = $waiting[0];
+        $node = $version->node($token->currentWorkflowNodeId()) ?? throw new LogicException(
             'The execution token references an unknown workflow node.',
         );
-
-        if ($node->type()->isHumanTask()) {
-            throw new LogicException(
-                'A waiting human task must be completed with completeHumanTask().',
-            );
-        }
 
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
 
@@ -612,6 +620,7 @@ final readonly class WorkflowExecutionService
         PublicId $workflowInstanceId,
         string $outcome,
         string $completedBy,
+        ?PublicId $nodeId = null,
     ): ExecutionState {
         $completedBy = $this->requireText(
             $completedBy,
@@ -620,6 +629,7 @@ final readonly class WorkflowExecutionService
 
         [$state, $version, $token, $node] = $this->findWaitingHumanTask(
             $workflowInstanceId,
+            $nodeId,
         );
 
         if (! in_array($outcome, $node->outcomes(), true)) {
@@ -708,11 +718,12 @@ final readonly class WorkflowExecutionService
         PublicId $workflowInstanceId,
         string $returnedBy,
         string $reason,
+        ?PublicId $nodeId = null,
     ): ExecutionState {
         $returnedBy = $this->requireText($returnedBy, 'A return actor is required.');
         $reason = $this->requireText($reason, 'A return reason is required.');
 
-        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
+        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId, $nodeId);
 
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
         $assignment = $this->activeAssignmentOf($state, $nodeExecution, $returnedBy);
@@ -746,12 +757,13 @@ final readonly class WorkflowExecutionService
         string $to,
         string $reassignedBy,
         string $reason,
+        ?PublicId $nodeId = null,
     ): ExecutionState {
         $to = $this->requireText($to, 'A new assignee is required.');
         $reassignedBy = $this->requireText($reassignedBy, 'A reassignment actor is required.');
         $reason = $this->requireText($reason, 'A reassignment reason is required.');
 
-        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
+        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId, $nodeId);
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
 
         $assignment = array_find(
@@ -780,12 +792,13 @@ final readonly class WorkflowExecutionService
         string $delegatedBy,
         string $to,
         string $reason,
+        ?PublicId $nodeId = null,
     ): ExecutionState {
         $delegatedBy = $this->requireText($delegatedBy, 'A delegation actor is required.');
         $to = $this->requireText($to, 'A delegate is required.');
         $reason = $this->requireText($reason, 'A delegation reason is required.');
 
-        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
+        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId, $nodeId);
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
         $assignment = $this->activeAssignmentOf($state, $nodeExecution, $delegatedBy);
 
@@ -811,10 +824,11 @@ final readonly class WorkflowExecutionService
     public function revokeDelegation(
         PublicId $workflowInstanceId,
         string $revokedBy,
+        ?PublicId $nodeId = null,
     ): ExecutionState {
         $revokedBy = $this->requireText($revokedBy, 'A delegation revocation actor is required.');
 
-        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
+        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId, $nodeId);
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
 
         $own = array_find(
@@ -851,12 +865,13 @@ final readonly class WorkflowExecutionService
         string $assignee,
         string $addedBy,
         string $reason,
+        ?PublicId $nodeId = null,
     ): ExecutionState {
         $assignee = $this->requireText($assignee, 'An assignee is required.');
         $addedBy = $this->requireText($addedBy, 'An actor is required to add an assignee.');
         $reason = $this->requireText($reason, 'A reason is required to add an assignee.');
 
-        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId);
+        [$state, , , $node] = $this->findWaitingHumanTask($workflowInstanceId, $nodeId);
         $nodeExecution = $this->findCurrentNodeExecution($state, $node);
 
         $state = $this->giveSeatTo($state, $node, $nodeExecution, $assignee, 'added_by', $addedBy);
@@ -894,7 +909,7 @@ final readonly class WorkflowExecutionService
         }
 
         $node = $this->findWorkflowVersion($state)->node(
-            $this->singleToken($state)->currentWorkflowNodeId(),
+            $this->returnedToken($state)->currentWorkflowNodeId(),
         ) ?? throw new LogicException(
             'The execution token references an unknown workflow node.',
         );
@@ -944,25 +959,40 @@ final readonly class WorkflowExecutionService
      *
      * @return array{ExecutionState, WorkflowVersion, ExecutionToken, WorkflowNode}
      */
-    private function findWaitingHumanTask(PublicId $workflowInstanceId): array
+    private function findWaitingHumanTask(PublicId $workflowInstanceId, ?PublicId $nodeId = null): array
     {
         $state = $this->findExecution($workflowInstanceId);
         $version = $this->findWorkflowVersion($state);
-        $token = $this->singleToken($state);
-        $node = $version->node($token->currentWorkflowNodeId());
 
-        if (
-            $state->instance()->status() !== WorkflowInstanceStatus::Waiting
-            || $token->status() !== ExecutionTokenStatus::Waiting
-            || $node === null
-            || ! $node->type()->isHumanTask()
-        ) {
-            throw HumanTaskNotWaiting::forInstance(
-                $workflowInstanceId->toString(),
-            );
+        if ($state->instance()->status() !== WorkflowInstanceStatus::Waiting) {
+            throw HumanTaskNotWaiting::forInstance($workflowInstanceId->toString());
         }
 
-        return [$state, $version, $token, $node];
+        // Parallel branches can wait at several tasks at once (ADR-084).
+        $waiting = [];
+
+        foreach ($state->executionTokens() as $token) {
+            $node = $version->node($token->currentWorkflowNodeId());
+
+            if (
+                $token->status() === ExecutionTokenStatus::Waiting
+                && $node !== null
+                && $node->type()->isHumanTask()
+                && ($nodeId === null || $node->id()->equals($nodeId))
+            ) {
+                $waiting[] = [$token, $node];
+            }
+        }
+
+        if ($waiting === []) {
+            throw HumanTaskNotWaiting::forInstance($workflowInstanceId->toString());
+        }
+
+        if (count($waiting) > 1) {
+            throw HumanTaskNotSpecified::forInstance($workflowInstanceId->toString());
+        }
+
+        return [$state, $version, $waiting[0][0], $waiting[0][1]];
     }
 
     private function requireText(string $value, string $message): string
@@ -997,7 +1027,6 @@ final readonly class WorkflowExecutionService
         $nodeExecution->start();
         $nodeExecution->wait();
         $token->wait();
-        $state->instance()->wait();
 
         $state = $this->recordEvent(
             $state,
@@ -1344,6 +1373,7 @@ final readonly class WorkflowExecutionService
         ?PublicId $claimId = null,
     ): never {
         $token->fail();
+        $this->cancelOtherTokens($state, $token);
         $state->instance()->fail();
 
         $state = $this->recordEvent(
@@ -1569,6 +1599,277 @@ final readonly class WorkflowExecutionService
         }
 
         return $tokens[0];
+    }
+
+    /**
+     * The next token that can run: a created or ready one, or the running
+     * token being recovered.
+     */
+    private function nextToken(ExecutionState $state, bool $recovering): ?ExecutionToken
+    {
+        if ($state->instance()->status() !== WorkflowInstanceStatus::Running) {
+            return null;
+        }
+
+        if ($recovering) {
+            return $this->runningToken($state);
+        }
+
+        return array_find(
+            $state->executionTokens(),
+            fn (ExecutionToken $token): bool => in_array(
+                $token->status(),
+                [ExecutionTokenStatus::Created, ExecutionTokenStatus::Ready],
+                true,
+            ),
+        );
+    }
+
+    /**
+     * Nothing can run any more: the workflow waits if a task or an action
+     * waits. A token waiting at a parallel split waits for its join instead.
+     */
+    private function settle(ExecutionState $state, WorkflowVersion $version): ExecutionState
+    {
+        if ($state->instance()->status() !== WorkflowInstanceStatus::Running) {
+            return $state;
+        }
+
+        $waits = array_any(
+            $state->executionTokens(),
+            fn (ExecutionToken $token): bool => $token->status() === ExecutionTokenStatus::Waiting
+                && $version->node($token->currentWorkflowNodeId())?->type()->isParallel() === false,
+        );
+
+        if (! $waits) {
+            return $state;
+        }
+
+        $state->instance()->wait();
+
+        return $this->save($state);
+    }
+
+    /**
+     * Start one token per branch; the main token waits at the split until
+     * the join continues it (ADR-084).
+     */
+    private function split(
+        ExecutionState $state,
+        WorkflowVersion $version,
+        ExecutionToken $token,
+        WorkflowNode $node,
+        NodeExecution $nodeExecution,
+    ): ExecutionState {
+        $token->start();
+        $nodeExecution->start();
+        $nodeExecution->complete();
+
+        foreach ($version->transitions() as $transition) {
+            if (! $transition->sourceNodeId()->equals($node->id())) {
+                continue;
+            }
+
+            $branchExecution = NodeExecution::create(
+                id: $this->identifierGenerator->generate(),
+                workflowInstanceId: $state->instance()->id(),
+                workflowNodeId: $transition->targetNodeId(),
+                enteredViaTransitionId: $transition->id(),
+            );
+
+            $state = $this->recordEvent(
+                $state
+                    ->withExecutionToken(ExecutionToken::create(
+                        id: $this->identifierGenerator->generate(),
+                        workflowInstanceId: $state->instance()->id(),
+                        initialWorkflowNodeId: $transition->targetNodeId(),
+                        splitExecutionId: $nodeExecution->id(),
+                    ))
+                    ->withNodeExecution($branchExecution),
+                WorkflowEventType::TransitionFollowed,
+                [
+                    'transition_id' => $transition->id()->toString(),
+                    'from_node_id' => $node->id()->toString(),
+                    'to_node_id' => $transition->targetNodeId()->toString(),
+                    'evaluated_conditions' => [],
+                ],
+                nodeExecution: $branchExecution,
+            );
+        }
+
+        $token->wait();
+
+        return $this->save($state);
+    }
+
+    /**
+     * A branch arrives at its join. Once enough branches arrived, the other
+     * branches are cancelled and the main token continues after the join.
+     */
+    private function arriveAtJoin(
+        ExecutionState $state,
+        WorkflowVersion $version,
+        ExecutionToken $token,
+        WorkflowNode $join,
+        NodeExecution $nodeExecution,
+    ): ExecutionState {
+        $token->start();
+        $nodeExecution->start();
+        $nodeExecution->complete();
+        $token->complete();
+
+        $splitExecutionId = $token->splitExecutionId()
+            ?? throw new LogicException('A join was reached outside a parallel branch.');
+
+        $branches = array_values(array_filter(
+            $state->executionTokens(),
+            fn (ExecutionToken $branch): bool => $branch->splitExecutionId()?->equals($splitExecutionId) === true,
+        ));
+        $arrived = count(array_filter(
+            $branches,
+            fn (ExecutionToken $branch): bool => $branch->status() === ExecutionTokenStatus::Completed
+                && $branch->currentWorkflowNodeId()->equals($join->id()),
+        ));
+
+        if ($arrived !== $join->joinRule()->requiredArrivals(count($branches))) {
+            return $this->save($state);
+        }
+
+        $cancelled = 0;
+
+        foreach ($branches as $branch) {
+            if ($this->isActiveToken($branch)) {
+                $this->cancelBranch($state, $branch);
+                $cancelled++;
+            }
+        }
+
+        $splitExecution = array_find(
+            $state->nodeExecutions(),
+            fn (NodeExecution $execution): bool => $execution->id()->equals($splitExecutionId),
+        ) ?? throw new LogicException('A parallel branch references an unknown split.');
+
+        $parent = array_find(
+            $state->executionTokens(),
+            fn (ExecutionToken $candidate): bool => $candidate->status() === ExecutionTokenStatus::Waiting
+                && $candidate->currentWorkflowNodeId()->equals($splitExecution->workflowNodeId()),
+        ) ?? throw new LogicException('No token waits at the parallel split of this join.');
+
+        $state = $this->recordEvent(
+            $state,
+            WorkflowEventType::ParallelJoined,
+            [
+                'split_node_id' => $splitExecution->workflowNodeId()->toString(),
+                'join_node_id' => $join->id()->toString(),
+                'arrived' => $arrived,
+                'cancelled' => $cancelled,
+            ],
+            nodeExecution: $nodeExecution,
+        );
+
+        $parent->resume();
+        $parent->start();
+
+        return $this->advance($state, $version, $parent, $join);
+    }
+
+    private function isActiveToken(ExecutionToken $token): bool
+    {
+        return in_array(
+            $token->status(),
+            [ExecutionTokenStatus::Created, ExecutionTokenStatus::Ready, ExecutionTokenStatus::Running, ExecutionTokenStatus::Waiting],
+            true,
+        );
+    }
+
+    /**
+     * Cancel a branch with its current step and assignments, and the branches
+     * of any nested split it waits at.
+     */
+    private function cancelBranch(ExecutionState $state, ExecutionToken $token): void
+    {
+        $execution = $this->latestExecutionOf($state, $token->currentWorkflowNodeId());
+
+        foreach ($state->executionTokens() as $nested) {
+            if ($execution !== null && $nested->splitExecutionId()?->equals($execution->id()) === true && $this->isActiveToken($nested)) {
+                $this->cancelBranch($state, $nested);
+            }
+        }
+
+        $this->cancelToken($state, $token);
+    }
+
+    /**
+     * When the workflow fails, its other paths stop too.
+     */
+    private function cancelOtherTokens(ExecutionState $state, ExecutionToken $failed): void
+    {
+        foreach ($state->executionTokens() as $token) {
+            if (! $token->id()->equals($failed->id()) && $this->isActiveToken($token)) {
+                $this->cancelToken($state, $token);
+            }
+        }
+    }
+
+    private function cancelToken(ExecutionState $state, ExecutionToken $token): void
+    {
+        $execution = $this->latestExecutionOf($state, $token->currentWorkflowNodeId());
+
+        if ($execution !== null && in_array(
+            $execution->status(),
+            [NodeExecutionStatus::Pending, NodeExecutionStatus::Running, NodeExecutionStatus::Waiting],
+            true,
+        )) {
+            $execution->cancel();
+
+            foreach ($state->activeAssignmentsFor($execution) as $assignment) {
+                $assignment->cancel();
+            }
+        }
+
+        $token->cancel();
+    }
+
+    private function latestExecutionOf(ExecutionState $state, PublicId $nodeId): ?NodeExecution
+    {
+        return array_find(
+            array_reverse($state->nodeExecutions()),
+            fn (NodeExecution $execution): bool => $execution->workflowNodeId()->equals($nodeId),
+        );
+    }
+
+    private function tokenById(ExecutionState $state, PublicId $tokenId): ExecutionToken
+    {
+        return array_find(
+            $state->executionTokens(),
+            fn (ExecutionToken $token): bool => $token->id()->equals($tokenId),
+        ) ?? throw new LogicException('The execution token does not exist.');
+    }
+
+    private function runningToken(ExecutionState $state): ExecutionToken
+    {
+        $running = array_values(array_filter(
+            $state->executionTokens(),
+            fn (ExecutionToken $token): bool => $token->status() === ExecutionTokenStatus::Running,
+        ));
+
+        if (count($running) !== 1) {
+            throw new LogicException('Only a running execution token can be recovered.');
+        }
+
+        return $running[0];
+    }
+
+    /**
+     * The token whose human task was returned for clarification.
+     */
+    private function returnedToken(ExecutionState $state): ExecutionToken
+    {
+        return array_find(
+            $state->executionTokens(),
+            fn (ExecutionToken $token): bool => $token->status() === ExecutionTokenStatus::Waiting
+                && $this->latestExecutionOf($state, $token->currentWorkflowNodeId())?->status() === NodeExecutionStatus::Returned,
+        ) ?? throw new LogicException('No human task of this workflow was returned.');
     }
 
     private function findCurrentNodeExecution(

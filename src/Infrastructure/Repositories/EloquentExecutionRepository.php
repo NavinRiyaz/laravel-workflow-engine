@@ -259,6 +259,10 @@ final class EloquentExecutionRepository implements ExecutionRepository
                 ),
                 attemptCount: (int) $tokenModel->attempt_count,
                 lease: $lease,
+                splitExecutionId: $tokenModel->split_node_execution_id === null ? null : PublicId::fromString(
+                    $nodeExecutionPublicIds[(int) $tokenModel->split_node_execution_id]
+                        ?? throw new LogicException('An execution token references a node execution of another workflow instance.'),
+                ),
             );
         }
 
@@ -1256,11 +1260,17 @@ final class EloquentExecutionRepository implements ExecutionRepository
 
         $lease = $token->lease();
 
+        $splitExecutionId = $token->splitExecutionId();
+
         ExecutionTokenModel::query()->create([
             'public_id' => $token->id()->toString(),
             'workflow_instance_id' => $instance->getKey(),
             'workflow_version_id' => $workflowVersionId,
             'current_workflow_node_id' => $nodeId,
+            'split_node_execution_id' => $splitExecutionId === null ? null : NodeExecutionModel::query()
+                ->where('workflow_instance_id', $instance->getKey())
+                ->where('public_id', $splitExecutionId->toString())
+                ->value('id') ?? throw new LogicException('An execution token references an unknown split.'),
             'status' => $token->status()->value,
             'claim_id' => $lease?->claimId()->toString(),
             'claimed_at' => $lease?->claimedAt(),

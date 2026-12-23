@@ -1979,7 +1979,7 @@ it('does not resume a waiting human task without a decision', function (): void 
     $instanceId = startHumanTaskWorkflow($workflow['versionId']);
 
     expect(fn () => app(WorkflowExecutionService::class)->resume($instanceId))
-        ->toThrow(LogicException::class, 'A waiting human task must be completed with completeHumanTask().');
+        ->toThrow(LogicException::class, 'Exactly one action must be waiting to resume; a waiting human task must be completed with completeHumanTask().');
 });
 
 it('does not recover a workflow waiting at a human task', function (): void {

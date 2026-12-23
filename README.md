@@ -13,8 +13,8 @@ an audit trail.
 
 - **Versioned workflows**: definitions with immutable published versions and
   graph validation before publishing.
-- **Four node types**: `core.start`, `core.human_task`, `core.action`,
-  `core.end`.
+- **Six node types**: `core.start`, `core.human_task`, `core.action`,
+  `core.end`, and `core.parallel` / `core.join` for parallel branches.
 - **Human tasks** with named outcomes such as `approved` or `rejected`, each
   leading to its own transition.
 - **Conditional routing** with declarative JSON conditions; no `eval`, no
@@ -23,6 +23,8 @@ an audit trail.
   reassignment.
 - **Controlled loops**: send work back to an earlier step a configured
   number of times.
+- **Parallel branches** that run side by side and join when all, any or a
+  number of them finish.
 - **Assignment** of human tasks to users, roles or teams, resolved by your
   application, plus a task inbox per user.
 - **Durable execution**: worker claims, heartbeats, crash recovery and
@@ -368,6 +370,33 @@ Mark a transition that points back to an earlier node with
 
 At the limit, a human task refuses that outcome with `LoopLimitReached` and
 keeps waiting.
+
+## Parallel branches
+
+A `core.parallel` node starts all of its outgoing branches at once, for
+example a technical review and a legal review. Its connections use the
+`parallel` type and have no conditions. Every branch must lead to the same
+`core.join` node, which continues the workflow once enough branches arrive:
+
+```json
+{"policy": "all"}
+{"policy": "any"}
+{"policy": "threshold", "count": 2}
+```
+
+`all` is the default. When the join continues, the branches that are still
+open are cancelled, with their tasks. Blocks can be nested, but a branch
+cannot jump out of its block, and loops stay inside one branch.
+
+While several tasks wait, pass the task's node ID to the task methods:
+
+```php
+$service->completeHumanTask($instanceId, 'approved', 'user:7', nodeId: $legalReviewId);
+```
+
+Without it, they throw `HumanTaskNotSpecified`. Returning a task in one
+branch returns the whole workflow; the other branches' tasks wait until it
+is resubmitted. A failing action in any branch fails the workflow.
 
 ## Events
 
