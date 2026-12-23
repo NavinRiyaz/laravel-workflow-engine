@@ -6,6 +6,7 @@ namespace NavinPrakash\LaravelWorkflow;
 
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Exceptions\Handler;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\AssigneeResolver;
@@ -115,6 +116,19 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
         }
 
         $this->registerRoutes();
+        $this->registerWebRoutes();
+
+        // Blade components: <x-workflow::task-inbox /> and <x-workflow::instance /> (ADR-085).
+        $this->loadViewsFrom(__DIR__.'/../resources/views', 'workflow');
+        Blade::componentNamespace('NavinPrakash\\LaravelWorkflow\\View\\Components', 'workflow');
+
+        $this->publishes([
+            __DIR__.'/../resources/views' => resource_path('views/vendor/workflow'),
+        ], 'laravel-workflow-views');
+
+        $this->publishes([
+            __DIR__.'/../resources/css/workflow.css' => public_path('vendor/laravel-workflow/workflow.css'),
+        ], 'laravel-workflow-assets');
 
         $this->publishes([
             __DIR__.'/../database/migrations' => database_path('migrations'),
@@ -123,6 +137,22 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
         $this->publishes([
             __DIR__.'/../config/laravel-workflow.php' => config_path('laravel-workflow.php'),
         ], 'laravel-workflow-config');
+    }
+
+    private function registerWebRoutes(): void
+    {
+        if (config('laravel-workflow.web.enabled') !== true || $this->app->routesAreCached()) {
+            return;
+        }
+
+        /** @var list<string> $middleware */
+        $middleware = config('laravel-workflow.web.middleware', []);
+
+        // A different name prefix keeps these routes out of the API's Problem Details.
+        Route::prefix((string) config('laravel-workflow.web.prefix'))
+            ->middleware($middleware)
+            ->name('laravel-workflow-web.')
+            ->group(__DIR__.'/../routes/web.php');
     }
 
     private function registerRoutes(): void

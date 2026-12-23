@@ -1,0 +1,123 @@
+/* Styles for the Blade workflow components (ADR-085). Publish and edit freely. */
+
+.wfb-inbox,
+.wfb-instance {
+  font: 14px/1.5 system-ui, sans-serif;
+  color: #1f2937;
+}
+
+.wfb-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.wfb-table th,
+.wfb-table td {
+  padding: 8px;
+  border-bottom: 1px solid #e5e7eb;
+  text-align: left;
+}
+
+.wfb-instance-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.wfb-instance-header h2 {
+  margin: 0;
+}
+
+.wfb-meta,
+.wfb-hint,
+.wfb-history time {
+  color: #6b7280;
+}
+
+.wfb-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e5e7eb;
+}
+
+.wfb-status-waiting { background: #fef3c7; }
+.wfb-status-completed { background: #d1fae5; }
+.wfb-status-failed,
+.wfb-status-cancelled { background: #fee2e2; }
+.wfb-status-returned { background: #e0e7ff; }
+
+.wfb-task {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.wfb-task h3 {
+  margin: 0 0 8px;
+}
+
+.wfb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.wfb-details {
+  margin: 8px 0;
+}
+
+.wfb-reason {
+  display: grid;
+  gap: 8px;
+  max-width: 480px;
+  margin-top: 8px;
+}
+
+.wfb-reason label {
+  display: grid;
+  gap: 4px;
+}
+
+.wfb-instance button,
+.wfb-details summary {
+  cursor: pointer;
+}
+
+.wfb-instance button {
+  padding: 6px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.wfb-danger {
+  color: #b91c1c;
+}
+
+.wfb-success {
+  color: #047857;
+}
+
+.wfb-error {
+  color: #b91c1c;
+}
+
+.wfb-history {
+  padding-left: 20px;
+}
+
+.wfb-history li {
+  margin: 4px 0;
+}
+
+.wfb-history time {
+  margin-left: 8px;
+}
+
+.wfb-history q {
+  display: block;
+  color: #374151;
+}

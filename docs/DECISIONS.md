@@ -1358,6 +1358,30 @@ instance aggregate.
   an optional `node_id` (422 `task_not_specified` when it is needed). This
   amends the response shape of ADR-078, ADR-080 and ADR-081.
 
+### ADR-085 — Blade components
+
+**Status:** Accepted
+
+Implements the Blade integration of ADR-045 and answers ADR-076 rule 3.
+
+- The Blade components ship inside the core Composer package
+  (`resources/views`, `src/View`), because Packagist reads only the
+  repository root; a separate package would need its own repository.
+- Two components: `<x-workflow::task-inbox />` and
+  `<x-workflow::instance id="…" />`. They read through the existing
+  application contracts (`TaskInbox`, `WorkflowInstanceReader`); the
+  instance is shown only when the `workflow.inspect` Gate allows it.
+- Actions are plain HTML forms with no JavaScript. They post to web routes
+  (config `web`, default prefix `workflow`, middleware `web` and `auth`)
+  that check the same Gates as the REST API, call the same service, and
+  redirect back. The package's own exceptions become a message in the
+  component; Gate denials stay HTTP 403.
+- The first version covers deciding, returning, resubmitting and
+  cancelling. Delegation, take back, reassignment and adding assignees
+  stay in the REST API and React screen for now.
+- Embedding the React designer from Blade is not provided; hosts mount it
+  from their own JavaScript.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

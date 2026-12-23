@@ -168,7 +168,7 @@ Responsibilities:
 
 ### 4.4 Blade integration
 
-`packages/workflow-blade/`
+Ships inside the core package (`resources/views`, `src/View`; ADR-085).
 
 Responsibilities:
 

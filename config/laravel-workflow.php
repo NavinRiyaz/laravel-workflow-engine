@@ -65,4 +65,20 @@ return [
         'middleware' => ['web', 'auth'],
     ],
 
+    'web' => [
+        /*
+         * Register the form routes behind the Blade components (ADR-085):
+         * decide, return, resubmit and cancel, which redirect back.
+         */
+        'enabled' => true,
+
+        'prefix' => 'workflow',
+
+        /*
+         * The routes check the same Gates as the REST API, so keep a
+         * session and an authenticated user.
+         */
+        'middleware' => ['web', 'auth'],
+    ],
+
 ];

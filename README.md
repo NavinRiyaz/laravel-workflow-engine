@@ -564,6 +564,46 @@ Two npm packages build on the REST API:
 | [`@navinprakash/workflow-editor-react`](packages/workflow-editor-react) | The visual workflow designer |
 | [`@navinprakash/workflow-react`](packages/workflow-react) | Runtime screens: the task inbox, the workflow screen, and `startWorkflow()` |
 
+## Blade components
+
+For apps without React, the package ships two Blade components. They read
+the same data and check the same gates as the REST API:
+
+```blade
+{{-- The logged-in user's waiting tasks --}}
+<x-workflow::task-inbox :link="fn ($task) => route('tasks.show', $task->workflowInstanceId()->toString())" />
+
+{{-- One workflow: its tasks, their buttons and the history --}}
+<x-workflow::instance :id="$instanceId" :allow-cancel="true" />
+```
+
+- Assignees see a button per outcome and a **Return for clarification**
+  form; returned workflows show **Resubmit**; `allow-cancel` adds a
+  **Cancel workflow** form. Several waiting tasks get one card each.
+- The buttons are plain HTML forms. They post to routes under `/workflow`
+  (config `web`: `enabled`, `prefix`, `middleware`), which use the
+  `workflow.decide`, `workflow.resubmit` and `workflow.cancel` gates and
+  redirect back. The engine's refusals, such as a user who is not
+  assigned, are shown in the component instead of an error page.
+- The instance is only shown to users the `workflow.inspect` gate allows.
+- `subject-label` and `actor-label` take closures, e.g.
+  `:actor-label="fn ($id) => User::find($id)?->name ?? $id"`; the inbox
+  takes `link`, `subject-label`, `actor-label` and `limit`.
+
+Add the stylesheet, or publish the views to restyle them:
+
+```bash
+php artisan vendor:publish --tag=laravel-workflow-assets   # public/vendor/laravel-workflow/workflow.css
+php artisan vendor:publish --tag=laravel-workflow-views
+```
+
+```blade
+<link rel="stylesheet" href="{{ asset('vendor/laravel-workflow/workflow.css') }}">
+```
+
+Delegation and reassignment are available in the REST API and the React
+screen; the Blade components do not offer them yet.
+
 ## Testing and contributing
 
 From the repository root:

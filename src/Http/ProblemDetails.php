@@ -72,6 +72,21 @@ final class ProblemDetails
         InvalidWorkflowLayout::class => [422, 'invalid_layout'],
     ];
 
+    /**
+     * Whether the exception is one of the package's own, whose message is
+     * written for the people using the workflow.
+     */
+    public static function handles(Throwable $exception): bool
+    {
+        foreach (array_keys(self::MAP) as $class) {
+            if ($exception instanceof $class) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static function render(Throwable $exception, Request $request): ?JsonResponse
     {
         if (! str_starts_with((string) $request->route()?->getName(), 'laravel-workflow.')) {
