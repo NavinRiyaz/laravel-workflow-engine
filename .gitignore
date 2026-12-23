@@ -37,6 +37,7 @@ Thumbs.db
 dist/
 build/
 coverage/
+*.tgz
 
 # Temporary files
 *.tmp
