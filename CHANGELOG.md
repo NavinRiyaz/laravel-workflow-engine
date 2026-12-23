@@ -7,6 +7,8 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-23
+
 ### Added
 
 - PostgreSQL schema support (ADR-087): `database_schema`
@@ -16,12 +18,10 @@ may contain breaking changes.
 - `php artisan workflow:install` asks for the schema and prefix, writes them
   to `.env` and runs the migrations.
 
-- Blade components (ADR-085): `<x-workflow::task-inbox />` and
-  `<x-workflow::instance id="…" />`, with plain HTML forms to decide,
-  return, resubmit and cancel. The forms post to new web routes (config
-  `web`) that check the same gates as the REST API and redirect back.
-- A stylesheet (`laravel-workflow-assets`) and publishable views
-  (`laravel-workflow-views`).
+## [0.11.0] - 2026-12-23
+
+### Added
+
 - Task deadlines (ADR-086): a human task can set `deadline: {"due",
   "remind"}` as ISO 8601 durations. `workflow:check-deadlines` records
   `human_task.reminder_due` and `human_task.overdue` once each. `due_at` is
@@ -30,6 +30,17 @@ may contain breaking changes.
   deadline fields. New migration on node executions.
 - `workflow:prune-outbox` deletes delivered outbox messages older than
   `outbox.prune_after_days` (default 30).
+
+## [0.10.0] - 2026-12-23
+
+### Added
+
+- Blade components (ADR-085): `<x-workflow::task-inbox />` and
+  `<x-workflow::instance id="…" />`, with plain HTML forms to decide,
+  return, resubmit and cancel. The forms post to new web routes (config
+  `web`) that check the same gates as the REST API and redirect back.
+- A stylesheet (`laravel-workflow-assets`) and publishable views
+  (`laravel-workflow-views`).
 
 ## [0.9.0] - 2026-12-23
 
@@ -199,7 +210,10 @@ First alpha release of the core engine.
 - Continuous integration on SQLite (Laravel 12 and 13), PostgreSQL 18 and
   MySQL 8.4.
 
-[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.6.0...v0.7.0

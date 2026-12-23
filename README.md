@@ -62,15 +62,6 @@ and `db:wipe` clear it too:
 Plain `php artisan migrate` works too and uses the defaults (`workflow_`
 prefix in the default schema).
 
-Until the package is listed on Packagist, add the GitHub repository to your
-application's `composer.json` first:
-
-```json
-"repositories": [
-    {"type": "vcs", "url": "https://github.com/NavinRiyaz/laravel-workflow-engine"}
-],
-```
-
 The service provider is discovered automatically. Optionally publish the
 config file or the migrations:
 
