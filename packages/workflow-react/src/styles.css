@@ -47,3 +47,120 @@
   font: inherit;
   cursor: pointer;
 }
+
+.wfr-instance {
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+
+.wfr-instance h2,
+.wfr-instance h3 {
+  margin: 0 0 8px;
+}
+
+.wfr-instance h3 {
+  font-size: 15px;
+}
+
+.wfr-instance-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.wfr-meta {
+  color: #64748b;
+}
+
+.wfr-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.wfr-status-waiting,
+.wfr-status-returned {
+  background: #fef3c7;
+}
+
+.wfr-status-completed {
+  background: #dcfce7;
+}
+
+.wfr-status-failed,
+.wfr-status-cancelled {
+  background: #fee2e2;
+}
+
+.wfr-task,
+.wfr-reason {
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.wfr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wfr-instance button {
+  padding: 6px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wfr-instance button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.wfr-reason label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.wfr-reason textarea {
+  min-height: 72px;
+  padding: 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.wfr-cancel {
+  margin-bottom: 16px;
+  color: #b91c1c;
+}
+
+.wfr-history {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.wfr-history li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.wfr-history time {
+  color: #64748b;
+}
+
+.wfr-history q {
+  flex-basis: 100%;
+  color: #334155;
+}

@@ -7,6 +7,8 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 
 - Human tasks may configure an optional `title` (ADR-080), returned by
@@ -106,7 +108,8 @@ First alpha release of the core engine.
 - Continuous integration on SQLite (Laravel 12 and 13), PostgreSQL 18 and
   MySQL 8.4.
 
-[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/NavinRiyaz/laravel-workflow-engine/compare/v0.1.0...v0.2.0

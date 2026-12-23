@@ -1,0 +1,31 @@
+import { describe as group, expect, it } from 'vitest';
+import { describe, humanize } from './history';
+import type { HistoryEntry } from './types';
+
+const entry = (type: string, data: Record<string, unknown> = {}): HistoryEntry => ({
+  id: 'h1',
+  type,
+  node_execution_id: null,
+  actor: null,
+  data,
+  occurred_at: '2026-12-22T10:00:00+00:00',
+});
+
+group('history wording', () => {
+  it('turns outcome identifiers into readable words', () => {
+    expect(humanize('approved')).toBe('Approved');
+    expect(humanize('send_back')).toBe('Send back');
+  });
+
+  it('describes the entries people care about', () => {
+    expect(describe(entry('workflow.started'))).toBe('Workflow started');
+    expect(describe(entry('human_task.completed', { outcome: 'send_back' }))).toBe('Send back');
+    expect(describe(entry('human_task.returned', { reason: 'x' }))).toBe('Returned for clarification');
+    expect(describe(entry('workflow.cancelled'))).toBe('Workflow cancelled');
+  });
+
+  it('leaves out technical entries', () => {
+    expect(describe(entry('transition.followed'))).toBeNull();
+    expect(describe(entry('human_task.waiting'))).toBeNull();
+  });
+});

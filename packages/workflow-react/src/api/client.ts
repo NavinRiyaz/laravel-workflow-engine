@@ -1,4 +1,4 @@
-import type { Page, Problem, Task, WorkflowInstance } from '../types';
+import type { HistoryEntry, Page, Problem, Task, Instance } from '../types';
 
 /** An API error, carrying the backend's Problem Details. */
 export class ApiError extends Error {
@@ -20,7 +20,13 @@ export interface StartInput {
 
 export interface ApiClient {
   listTasks(after?: string): Promise<Page<Task>>;
-  startWorkflow(workflowKey: string, input: StartInput): Promise<WorkflowInstance>;
+  startWorkflow(workflowKey: string, input: StartInput): Promise<Instance>;
+  getInstance(instanceId: string): Promise<Instance>;
+  getHistory(instanceId: string): Promise<HistoryEntry[]>;
+  complete(instanceId: string, outcome: string): Promise<Instance>;
+  returnTask(instanceId: string, reason: string): Promise<Instance>;
+  resubmit(instanceId: string): Promise<Instance>;
+  cancel(instanceId: string, reason: string): Promise<Instance>;
 }
 
 /**
@@ -58,6 +64,11 @@ export function createApiClient(baseUrl: string): ApiClient {
     return (await response.json()) as T;
   }
 
+  const instance = (instanceId: string, path = ''): string => `/instances/${encodeURIComponent(instanceId)}${path}`;
+
+  const post = (path: string, body?: Record<string, string>): Promise<Instance> =>
+    request<Instance>(path, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
   return {
     listTasks: async (after) => {
       const query = after === undefined ? '' : `?after=${encodeURIComponent(after)}`;
@@ -66,7 +77,7 @@ export function createApiClient(baseUrl: string): ApiClient {
       return { items: body.data, nextCursor: body.meta.next_cursor };
     },
     startWorkflow: (workflowKey, input) =>
-      request<WorkflowInstance>(`/workflows/${encodeURIComponent(workflowKey)}/instances`, {
+      request<Instance>(`/workflows/${encodeURIComponent(workflowKey)}/instances`, {
         method: 'POST',
         body: JSON.stringify({
           subject_type: input.subjectType,
@@ -74,11 +85,17 @@ export function createApiClient(baseUrl: string): ApiClient {
           ...(input.context === undefined ? {} : { context: input.context }),
         }),
       }),
+    getInstance: (instanceId) => request<Instance>(instance(instanceId)),
+    getHistory: (instanceId) => request<HistoryEntry[]>(instance(instanceId, '/history')),
+    complete: (instanceId, outcome) => post(instance(instanceId, '/complete'), { outcome }),
+    returnTask: (instanceId, reason) => post(instance(instanceId, '/return'), { reason }),
+    resubmit: (instanceId) => post(instance(instanceId, '/resubmit')),
+    cancel: (instanceId, reason) => post(instance(instanceId, '/cancel'), { reason }),
   };
 }
 
 /** Start a workflow for a business record, e.g. from the record's own page. */
-export function startWorkflow(apiBaseUrl: string, workflowKey: string, input: StartInput): Promise<WorkflowInstance> {
+export function startWorkflow(apiBaseUrl: string, workflowKey: string, input: StartInput): Promise<Instance> {
   return createApiClient(apiBaseUrl).startWorkflow(workflowKey, input);
 }
 

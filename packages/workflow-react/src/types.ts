@@ -24,7 +24,7 @@ export interface WaitingTask {
   assigned_to_me: boolean;
 }
 
-export interface WorkflowInstance {
+export interface Instance {
   id: string;
   workflow_key: string;
   version_number: number;
@@ -34,6 +34,16 @@ export interface WorkflowInstance {
   waiting_task: WaitingTask | null;
   started_at: string;
   updated_at: string;
+}
+
+/** One entry of an instance's audit trail (ADR-072). */
+export interface HistoryEntry {
+  id: string;
+  type: string;
+  node_execution_id: string | null;
+  actor: string | null;
+  data: Record<string, unknown>;
+  occurred_at: string;
 }
 
 export interface Page<T> {

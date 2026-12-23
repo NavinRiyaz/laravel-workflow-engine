@@ -462,7 +462,7 @@ Two npm packages build on the REST API:
 | Package | What it gives you |
 |---|---|
 | [`@navinprakash/workflow-editor-react`](packages/workflow-editor-react) | The visual workflow designer |
-| [`@navinprakash/workflow-react`](packages/workflow-react) | Runtime screens: the task inbox, and `startWorkflow()` |
+| [`@navinprakash/workflow-react`](packages/workflow-react) | Runtime screens: the task inbox, the workflow screen, and `startWorkflow()` |
 
 ## Testing and contributing
 

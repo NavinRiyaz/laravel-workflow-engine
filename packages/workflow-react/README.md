@@ -43,6 +43,37 @@ export function MyTasks() {
 
 A task shows its human task `title`, or "Task" when the workflow sets none.
 
+## Workflow screen
+
+One workflow: the record, its status, the waiting task with its actions,
+and a readable history.
+
+```tsx
+import { WorkflowInstance } from '@navinprakash/workflow-react';
+
+<WorkflowInstance
+  apiBaseUrl="/api/workflow/v1"
+  instanceId={task.instance_id}
+  subjectLabel={(type, id) => `Application #${id}`}
+  actorLabel={(actor) => users[actor]?.name ?? `user ${actor}`}
+  allowCancel={user.isAdmin}
+/>
+```
+
+| Prop | Purpose |
+|---|---|
+| `apiBaseUrl`, `instanceId` | Which workflow to show |
+| `subjectLabel(type, id)` | Optional: how to show the business record |
+| `actorLabel(actor)` | Optional: how to show a user ID from the history, e.g. their name |
+| `allowCancel` | Optional: show a Cancel button (default off) |
+
+- **Outcome buttons** (Approved, Rejected…) appear only for users assigned
+  to the waiting task, and ask for confirmation. **Return for
+  clarification** asks for a reason.
+- A **returned** workflow shows **Resubmit**.
+- The backend checks every action against the assignments and your Gates;
+  a refused action shows the backend's message.
+
 ## Starting a workflow
 
 Start a workflow for a record, for example from a button on its page:

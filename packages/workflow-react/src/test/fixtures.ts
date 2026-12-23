@@ -1,4 +1,4 @@
-import type { Task, WorkflowInstance } from '../types';
+import type { Task, Instance } from '../types';
 
 export function task(overrides: Partial<Task> = {}): Task {
   return {
@@ -14,7 +14,7 @@ export function task(overrides: Partial<Task> = {}): Task {
   };
 }
 
-export function instance(overrides: Partial<WorkflowInstance> = {}): WorkflowInstance {
+export function instance(overrides: Partial<Instance> = {}): Instance {
   return {
     id: 'instance-1',
     workflow_key: 'licence_application',
