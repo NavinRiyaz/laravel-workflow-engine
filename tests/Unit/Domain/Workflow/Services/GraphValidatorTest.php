@@ -876,6 +876,24 @@ it('accepts valid human task assignment configuration', function (array $assignm
     'specific assignee' => [['resubmission_assignment' => 'specific_assignee', 'specific_assignee' => ['type' => 'user', 'id' => 'director:1']]],
 ]);
 
+it('accepts a human task title', function (): void {
+    $version = createHumanTaskOutcomeVersion(['outcomes' => ['approved'], 'title' => 'Clerk review'], ['approved']);
+
+    expect((new GraphValidator)->validate($version))
+        ->toBeInstanceOf(GraphValidationResult::class);
+});
+
+it('rejects an invalid human task title', function (mixed $title): void {
+    $version = createHumanTaskOutcomeVersion(['outcomes' => ['approved'], 'title' => $title], ['approved']);
+
+    expect(fn () => (new GraphValidator)->validate($version))
+        ->toThrow(DomainException::class, 'A workflow human task title must be a non-blank text of at most 100 characters.');
+})->with([
+    'blank' => [' '],
+    'not a string' => [[1]],
+    'too long' => [str_repeat('a', 101)],
+]);
+
 it('rejects invalid human task assignment configuration', function (array $configuration, string $message): void {
     $version = new WorkflowVersion(
         PublicId::fromString('019a0000-0000-7000-8000-000000000800'),

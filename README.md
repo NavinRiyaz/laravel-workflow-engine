@@ -231,13 +231,15 @@ Node configuration for a human task:
 
 ```json
 {
+    "title": "Junior clerk review",
     "outcomes": ["approved", "rejected", "send_back"],
     "assignees": [{"type": "role", "id": "junior_clerk"}],
     "resubmission_assignment": "previous_assignee"
 }
 ```
 
-`resubmission_assignment` is `previous_assignee` (default),
+`title` is optional: the name runtime screens show for the task (at most
+100 characters). `resubmission_assignment` is `previous_assignee` (default),
 `node_assignment` or `specific_assignee` (with a `specific_assignee`
 target).
 
@@ -415,7 +417,7 @@ Gate::define('workflow.cancel', fn ($user, WorkflowSubject $subject) => $user->i
 | `GET` | `/tasks?limit=&after=` | none | Your own waiting tasks |
 | `POST` | `/workflows/{key}/instances` | start | Start for a record: `{"subject_type", "subject_id", "context"}` |
 | `GET` | `/instances?subject_type=&subject_id=` | inspect | The workflows of one record, newest first |
-| `GET` | `/instances/{id}` | inspect | Status and the waiting task with its outcomes |
+| `GET` | `/instances/{id}` | inspect | Status and the waiting task: `title`, `outcomes`, `assignees` and `assigned_to_me` |
 | `GET` | `/instances/{id}/history` | inspect | The audit trail, oldest first |
 | `POST` | `/instances/{id}/complete` | decide | `{"outcome"}` |
 | `POST` | `/instances/{id}/return` | decide | `{"reason"}` |

@@ -154,9 +154,14 @@ function flowNodeType(node: WorkflowNode): string {
 
 function nodeLabel(node: WorkflowNode): string {
   const action = node.configuration['action'];
+  const title = node.configuration['title'];
 
   if (node.type === 'core.action' && typeof action === 'string') {
     return `${TYPE_LABELS[node.type]}: ${action}`;
+  }
+
+  if (node.type === 'core.human_task' && typeof title === 'string' && title.trim() !== '') {
+    return `${TYPE_LABELS[node.type]}: ${title}`;
   }
 
   return TYPE_LABELS[node.type];

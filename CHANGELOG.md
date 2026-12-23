@@ -7,6 +7,13 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Human tasks may configure an optional `title` (ADR-080), returned by
+  `/tasks` and `/instances/{id}`.
+- An instance's waiting task includes `assigned_to_me`, so runtime screens
+  show the decision buttons only to assigned users (ADR-080).
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

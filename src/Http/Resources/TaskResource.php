@@ -27,6 +27,7 @@ final class TaskResource extends JsonResource
             'id' => $task->assignmentId()->toString(),
             'instance_id' => $task->workflowInstanceId()->toString(),
             'node_id' => $task->workflowNodeId()->toString(),
+            'title' => $task->title(),
             'subject_type' => $task->subjectType(),
             'subject_id' => $task->subjectId(),
             'outcomes' => $task->outcomes(),

@@ -23,6 +23,8 @@ final class InstanceResource extends JsonResource
         /** @var WorkflowInstanceView $instance */
         $instance = $this->resource;
         $waitingNodeId = $instance->waitingNodeId();
+        // The actor is the logged-in user's ID, as in the controllers (ADR-077).
+        $actor = (string) $request->user()?->getAuthIdentifier();
 
         return [
             'id' => $instance->id()->toString(),
@@ -33,8 +35,10 @@ final class InstanceResource extends JsonResource
             'status' => $instance->status()->value,
             'waiting_task' => $waitingNodeId === null ? null : [
                 'node_id' => $waitingNodeId->toString(),
+                'title' => $instance->waitingTaskTitle(),
                 'outcomes' => $instance->outcomes(),
                 'assignees' => $instance->assignees(),
+                'assigned_to_me' => $actor !== '' && in_array($actor, $instance->assignees(), true),
             ],
             'started_at' => $instance->startedAt()->format(DATE_ATOM),
             'updated_at' => $instance->updatedAt()->format(DATE_ATOM),

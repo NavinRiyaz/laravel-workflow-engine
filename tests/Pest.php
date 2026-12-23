@@ -51,6 +51,7 @@ function designerGraph(): array
         'nodes' => [
             ['id' => $start, 'type' => 'core.start'],
             ['id' => $task, 'type' => 'core.human_task', 'configuration' => [
+                'title' => 'Clerk review',
                 'outcomes' => ['approved', 'rejected'],
                 'assignees' => [['type' => 'user', 'id' => '42']],
             ]],

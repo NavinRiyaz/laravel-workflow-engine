@@ -69,22 +69,24 @@ final readonly class EloquentTaskInbox implements TaskInbox
             $query->where("{$assignments}.id", '>', $afterId);
         }
 
-        return array_values($query->toBase()->get()->map(fn (object $row): OpenTask => new OpenTask(
-            assignmentId: PublicId::fromString((string) $row->assignment_public_id),
-            workflowInstanceId: PublicId::fromString((string) $row->instance_public_id),
-            nodeExecutionId: PublicId::fromString((string) $row->node_execution_public_id),
-            workflowNodeId: PublicId::fromString((string) $row->node_public_id),
-            subjectType: (string) $row->subject_type,
-            subjectId: (string) $row->subject_id,
-            outcomes: $this->outcomes((string) $row->node_public_id, (string) $row->node_configuration),
-            assignedAt: new DateTimeImmutable((string) $row->resolved_at, new DateTimeZone('UTC')),
-        ))->all());
+        return array_values($query->toBase()->get()->map(function (object $row): OpenTask {
+            $node = $this->node((string) $row->node_public_id, (string) $row->node_configuration);
+
+            return new OpenTask(
+                assignmentId: PublicId::fromString((string) $row->assignment_public_id),
+                workflowInstanceId: PublicId::fromString((string) $row->instance_public_id),
+                nodeExecutionId: PublicId::fromString((string) $row->node_execution_public_id),
+                workflowNodeId: $node->id(),
+                title: $node->title(),
+                subjectType: (string) $row->subject_type,
+                subjectId: (string) $row->subject_id,
+                outcomes: $node->outcomes(),
+                assignedAt: new DateTimeImmutable((string) $row->resolved_at, new DateTimeZone('UTC')),
+            );
+        })->all());
     }
 
-    /**
-     * @return list<string>
-     */
-    private function outcomes(string $nodeId, string $configuration): array
+    private function node(string $nodeId, string $configuration): WorkflowNode
     {
         $decoded = json_decode($configuration, true, flags: JSON_THROW_ON_ERROR);
 
@@ -92,6 +94,6 @@ final readonly class EloquentTaskInbox implements TaskInbox
             PublicId::fromString($nodeId),
             NodeType::humanTask(),
             is_array($decoded) ? $decoded : [],
-        )->outcomes();
+        );
     }
 }

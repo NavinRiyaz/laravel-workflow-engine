@@ -44,6 +44,7 @@ function publishInboxWorkflow(): PublicId
     $version = new WorkflowVersion($versionId, $definitionId);
     $version->addNode(new WorkflowNode($startId, NodeType::start(), []));
     $version->addNode(new WorkflowNode($taskId, NodeType::humanTask(), [
+        'title' => 'Clerk review',
         'outcomes' => ['approved', 'rejected'],
         'assignees' => [['type' => 'user', 'id' => 'clerk:1'], ['type' => 'user', 'id' => 'director:1']],
     ]));
@@ -88,6 +89,7 @@ it('lists the tasks waiting for an actor with what a task list needs', function 
 
     expect($tasks)->toHaveCount(1)
         ->and($task->workflowInstanceId()->equals($instanceId))->toBeTrue()
+        ->and($task->title())->toBe('Clerk review')
         ->and($task->subjectType())->toBe('application')
         ->and($task->subjectId())->toBe('1001')
         ->and($task->outcomes())->toBe(['approved', 'rejected'])

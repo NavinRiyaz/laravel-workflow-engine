@@ -20,6 +20,7 @@ final readonly class OpenTask
         private PublicId $workflowInstanceId,
         private PublicId $nodeExecutionId,
         private PublicId $workflowNodeId,
+        private ?string $title,
         private string $subjectType,
         private string $subjectId,
         private array $outcomes,
@@ -47,6 +48,11 @@ final readonly class OpenTask
     public function workflowNodeId(): PublicId
     {
         return $this->workflowNodeId;
+    }
+
+    public function title(): ?string
+    {
+        return $this->title;
     }
 
     public function subjectType(): string

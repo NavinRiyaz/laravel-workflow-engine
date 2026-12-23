@@ -75,6 +75,7 @@ function NodeFields({ node, onNodeChange, onValidityChange }: PropertiesPanelPro
     return (
       <>
         <h3>Human task</h3>
+        <TextField label="Title" value={configuration['title']} onChange={(value) => set('title', value)} />
         <ListField label="Outcomes (comma-separated)" value={configuration['outcomes']} onChange={(value) => set('outcomes', value)} />
         <JsonField
           label="Assignees (JSON)"

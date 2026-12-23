@@ -55,6 +55,17 @@ final readonly class WorkflowNode
     }
 
     /**
+     * The optional name of a human task shown to people (ADR-080).
+     * Publication rejects a title that is not a non-blank string.
+     */
+    public function title(): ?string
+    {
+        $title = $this->configuration()['title'] ?? null;
+
+        return is_string($title) && trim($title) !== '' ? $title : null;
+    }
+
+    /**
      * The outcomes a human task can be completed with (ADR-068).
      *
      * @return list<string>

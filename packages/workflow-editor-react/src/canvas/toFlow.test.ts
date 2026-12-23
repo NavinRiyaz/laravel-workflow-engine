@@ -20,6 +20,13 @@ describe('toFlow', () => {
     ]);
   });
 
+  it('shows a human task title on its node', () => {
+    const version = reviewVersion();
+    version.nodes[1] = { id: 'review', type: 'core.human_task', configuration: { title: 'Clerk review', outcomes: ['approved', 'rejected'] } };
+
+    expect(toFlow(version, emptyLayout()).nodes[1]?.data.label).toBe('Human task: Clerk review');
+  });
+
   it('uses saved positions and places only the other nodes automatically', () => {
     const layout = { ...emptyLayout(), nodes: { review: { x: 500, y: 60 } } };
 

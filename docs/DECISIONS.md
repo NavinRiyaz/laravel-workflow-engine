@@ -1215,6 +1215,21 @@ Implements ADR-047 for the visual designer.
 5. The last saved layout wins; layouts are not revision-checked.
 6. Nodes without a saved position are placed by the editor.
 
+### ADR-080 — Human task titles and the assigned-to-me flag
+
+**Status:** Accepted
+
+Runtime screens need a readable name for a task, and must know whether the
+current user may decide it, without deciding that themselves (ADR-045).
+
+- A human task may configure an optional `title` (non-blank text, at most
+  100 characters), checked at publication. The task inbox and instance
+  responses return it; `null` when none is configured.
+- An instance response's waiting task includes `assigned_to_me`: whether
+  the logged-in user's actor ID (ADR-077) is among its active assignees.
+  It only decides what a screen shows; every decision is still checked
+  against the assignments (ADR-074) and the host's Gates.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

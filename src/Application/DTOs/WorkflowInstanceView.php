@@ -25,6 +25,7 @@ final readonly class WorkflowInstanceView
         private string $subjectId,
         private WorkflowInstanceStatus $status,
         private ?PublicId $waitingNodeId,
+        private ?string $waitingTaskTitle,
         private array $outcomes,
         private array $assignees,
         private DateTimeImmutable $startedAt,
@@ -67,6 +68,11 @@ final readonly class WorkflowInstanceView
     public function waitingNodeId(): ?PublicId
     {
         return $this->waitingNodeId;
+    }
+
+    public function waitingTaskTitle(): ?string
+    {
+        return $this->waitingTaskTitle;
     }
 
     /**

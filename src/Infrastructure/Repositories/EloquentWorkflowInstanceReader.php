@@ -131,6 +131,7 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
                 subjectId: (string) $row->subject_id,
                 status: WorkflowInstanceStatus::from((string) $row->status),
                 waitingNodeId: $task?->id(),
+                waitingTaskTitle: $task?->title(),
                 outcomes: $task?->outcomes() ?? [],
                 assignees: $assignees[(int) $row->id] ?? [],
                 startedAt: $this->utc((string) $row->created_at),

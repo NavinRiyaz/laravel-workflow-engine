@@ -15,6 +15,8 @@ final class GraphValidator
 {
     private const MAX_LOOP_ITERATIONS = 100;
 
+    private const MAX_TITLE_LENGTH = 100;
+
     public function __construct(
         private readonly GraphFingerprint $fingerprinter = new GraphFingerprint,
         private readonly ConditionEvaluator $conditions = new ConditionEvaluator,
@@ -96,6 +98,7 @@ final class GraphValidator
 
         $this->validateHumanTaskOutcomes($version);
         $this->validateHumanTaskAssignments($version);
+        $this->validateHumanTaskTitles($version);
         $this->validateRouting($version);
 
         return new GraphValidationResult(
@@ -334,6 +337,23 @@ final class GraphValidator
 
             if ($node->resubmissionAssignment() === ResubmissionAssignment::SpecificAssignee) {
                 $node->specificAssignee();
+            }
+        }
+    }
+
+    private function validateHumanTaskTitles(WorkflowVersion $version): void
+    {
+        foreach ($version->nodes() as $node) {
+            if (! $node->type()->isHumanTask() || ! array_key_exists('title', $node->configuration())) {
+                continue;
+            }
+
+            $title = $node->title();
+
+            if ($title === null || mb_strlen($title) > self::MAX_TITLE_LENGTH) {
+                throw new DomainException(
+                    sprintf('A workflow human task title must be a non-blank text of at most %d characters.', self::MAX_TITLE_LENGTH)
+                );
             }
         }
     }

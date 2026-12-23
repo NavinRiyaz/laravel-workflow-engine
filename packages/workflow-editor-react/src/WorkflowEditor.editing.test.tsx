@@ -140,6 +140,20 @@ describe('editing a draft', () => {
     expect(graph.nodes[4]?.configuration).toEqual({ outcomes: ['approved', 'rejected'] });
   });
 
+  it('names a human task and shows the name on the canvas', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    await user.click(button('+ Human task'));
+    await user.type(screen.getByLabelText('Title'), 'Clerk review');
+    await user.click(button('Save'));
+
+    await screen.findByText('Saved.');
+    expect(screen.getByText('Human task: Clerk review')).toBeDefined();
+    const graph = calls.find((call) => call.url.endsWith('/graph'))?.body as { nodes: Array<{ configuration: unknown }> };
+    expect(graph.nodes[4]?.configuration).toEqual({ title: 'Clerk review' });
+  });
+
   it('deletes the selected node', async () => {
     stubApi(reviewVersion());
     const user = await openEditor();

@@ -49,8 +49,10 @@ it('starts a workflow, lists the task and completes it', function (): void {
         ->assertJsonPath('data.workflow_key', 'licence_application')
         ->assertJsonPath('data.version_number', 1)
         ->assertJsonPath('data.status', 'waiting')
+        ->assertJsonPath('data.waiting_task.title', 'Clerk review')
         ->assertJsonPath('data.waiting_task.outcomes', ['approved', 'rejected'])
         ->assertJsonPath('data.waiting_task.assignees', ['42'])
+        ->assertJsonPath('data.waiting_task.assigned_to_me', true)
         ->json('data');
 
     $this->getJson(API.'/tasks')
@@ -58,6 +60,7 @@ it('starts a workflow, lists the task and completes it', function (): void {
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.instance_id', $started['id'])
         ->assertJsonPath('data.0.subject_id', '1001')
+        ->assertJsonPath('data.0.title', 'Clerk review')
         ->assertJsonPath('data.0.outcomes', ['approved', 'rejected']);
 
     $this->getJson(API.'/instances?subject_type=application&subject_id=1001')
@@ -83,6 +86,19 @@ it('starts a workflow, lists the task and completes it', function (): void {
         'workflow.completed',
     ])->and($history[4]['actor'])->toBe('42')
         ->and($history[4]['data']['outcome'])->toBe('approved');
+});
+
+it('tells a user who is not assigned that the task is not theirs', function (): void {
+    allowWorkflowAbilities(...RUNTIME_ABILITIES);
+    actingAsUser($this, 42);
+    $instanceId = startApplication($this);
+
+    actingAsUser($this, 7);
+
+    $this->getJson(API."/instances/{$instanceId}")
+        ->assertOk()
+        ->assertJsonPath('data.waiting_task.assignees', ['42'])
+        ->assertJsonPath('data.waiting_task.assigned_to_me', false);
 });
 
 it('returns a task for clarification and resubmits it to the same officer', function (): void {
