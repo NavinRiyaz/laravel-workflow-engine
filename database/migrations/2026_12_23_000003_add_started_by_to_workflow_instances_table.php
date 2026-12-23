@@ -11,9 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         // Who started the workflow, for separation-of-duties rules (ADR-083).
         Schema::table($prefix->value.'instances', function (Blueprint $table): void {
@@ -23,9 +21,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         Schema::table($prefix->value.'instances', function (Blueprint $table): void {
             $table->dropColumn('started_by');

@@ -102,7 +102,7 @@ it('drops all workflow tables in the correct order during rollback', function ()
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 17,
+        '--step' => 18,
     ]);
 
     expect(Schema::hasTable('workflow_version_layouts'))->toBeFalse()
@@ -318,7 +318,7 @@ it('drops custom-prefixed workflow tables during rollback', function (): void {
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 17,
+        '--step' => 18,
     ]);
 
     expect(Schema::hasTable('iam_version_layouts'))->toBeFalse()

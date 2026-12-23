@@ -9,6 +9,13 @@ may contain breaking changes.
 
 ### Added
 
+- PostgreSQL schema support (ADR-087): `database_schema`
+  (`WORKFLOW_DB_SCHEMA`) puts every table in its own schema, e.g.
+  `workflow.instances`; the prefix may then be empty
+  (`WORKFLOW_TABLE_PREFIX`). A new first migration creates the schema.
+- `php artisan workflow:install` asks for the schema and prefix, writes them
+  to `.env` and runs the migrations.
+
 - Blade components (ADR-085): `<x-workflow::task-inbox />` and
   `<x-workflow::instance id="…" />`, with plain HTML forms to decide,
   return, resubmit and cancel. The forms post to new web routes (config

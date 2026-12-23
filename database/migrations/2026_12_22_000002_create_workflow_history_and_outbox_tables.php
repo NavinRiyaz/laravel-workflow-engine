@@ -11,9 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         $instances = $prefix->value.'instances';
         $nodeExecutions = $prefix->value.'node_executions';
@@ -61,9 +59,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         Schema::dropIfExists($prefix->value.'outbox');
         Schema::dropIfExists($prefix->value.'history');

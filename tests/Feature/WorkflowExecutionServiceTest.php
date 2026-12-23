@@ -40,6 +40,7 @@ use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\OutboxM
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowDefinitionModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowHistoryModel;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowInstanceModel;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Database\Eloquent\Models\WorkflowNodeModel;
 
 beforeEach(function (): void {
     Artisan::call('migrate:fresh', ['--force' => true]);
@@ -279,7 +280,7 @@ it('executes a published workflow from start to end and persists its results', f
         ->where('workflow_instance_id', $instanceModel->getKey())
         ->where('workflow_node_id', function ($query) use ($taskId): void {
             $query->select('id')
-                ->from('workflow_nodes')
+                ->from((new WorkflowNodeModel)->getTable())
                 ->where('public_id', $taskId->toString());
         })
         ->value('output'))->toBe([

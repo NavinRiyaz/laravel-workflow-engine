@@ -11,9 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         // The original assignee a delegate acts for (ADR-025, ADR-082).
         Schema::table($prefix->value.'task_assignments', function (Blueprint $table): void {
@@ -23,9 +21,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         Schema::table($prefix->value.'task_assignments', function (Blueprint $table): void {
             $table->dropColumn('on_behalf_of');

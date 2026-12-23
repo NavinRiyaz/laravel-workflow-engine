@@ -18,9 +18,7 @@ abstract class WorkflowModel extends Model
 {
     public function getTable(): string
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_')
-        );
+        $prefix = TablePrefix::fromConfig();
 
         return $prefix->value.$this->tableSuffix();
     }

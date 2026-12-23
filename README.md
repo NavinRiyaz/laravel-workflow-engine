@@ -42,8 +42,25 @@ an audit trail.
 
 ```bash
 composer require navinprakash/laravel-workflow-engine
-php artisan migrate
+php artisan workflow:install
 ```
+
+`workflow:install` asks where the tables go. On PostgreSQL you can keep them
+in their own schema, e.g. `workflow.instances`, instead of `public`. It saves
+the answer in `.env` (`WORKFLOW_DB_SCHEMA`, `WORKFLOW_TABLE_PREFIX`) and runs
+the migrations. Set the same two values on every server. Choose before the
+first migration: existing tables are never moved.
+
+With a schema, add it to the connection's `search_path` so `migrate:fresh`
+and `db:wipe` clear it too:
+
+```php
+// config/database.php, connections.pgsql
+'search_path' => 'public,workflow',
+```
+
+Plain `php artisan migrate` works too and uses the defaults (`workflow_`
+prefix in the default schema).
 
 Until the package is listed on Packagist, add the GitHub repository to your
 application's `composer.json` first:
@@ -68,7 +85,8 @@ php artisan vendor:publish --tag=laravel-workflow-migrations
 
 | Key | Default | Meaning |
 |---|---|---|
-| `table_prefix` | `workflow_` | Prefix for every package table. Set it before migrating. |
+| `database_schema` | `null` | PostgreSQL only: schema for every package table (`WORKFLOW_DB_SCHEMA`). Set it before migrating. |
+| `table_prefix` | `workflow_` | Prefix for every package table (`WORKFLOW_TABLE_PREFIX`); may be empty with a schema. Set it before migrating. |
 | `execution.lease_duration_seconds` | `60` | How long a worker owns a running action without a heartbeat. |
 | `execution.max_attempts` | `3` | Claims allowed per action, including recoveries. |
 | `outbox.batch_size` | `100` | Events delivered per batch. |

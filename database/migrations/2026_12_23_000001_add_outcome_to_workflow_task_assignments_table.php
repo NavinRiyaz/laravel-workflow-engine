@@ -11,9 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         // The outcome each assignee chose, so votes are counted from the
         // assignment records (ADR-022, ADR-081).
@@ -24,9 +22,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         Schema::table($prefix->value.'task_assignments', function (Blueprint $table): void {
             $table->dropColumn('outcome');

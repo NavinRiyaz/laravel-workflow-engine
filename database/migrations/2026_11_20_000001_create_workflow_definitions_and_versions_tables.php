@@ -11,9 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_')
-        );
+        $prefix = TablePrefix::fromConfig();
 
         $definitionsTable = $prefix->value.'definitions';
         $versionsTable = $prefix->value.'versions';
@@ -72,16 +70,19 @@ return new class extends Migration
             $table->json('configuration');
             $table->timestamps();
 
+            // Constraint names cannot contain the schema's dot (ADR-087).
+            $constraintPrefix = str_replace('.', '_', $transitionsTable);
+
             $table->foreign(
                 ['workflow_version_id', 'source_node_id'],
-                $transitionsTable.'_source_node_foreign',
+                $constraintPrefix.'_source_node_foreign',
             )->references(['workflow_version_id', 'id'])
                 ->on($nodesTable)
                 ->restrictOnDelete();
 
             $table->foreign(
                 ['workflow_version_id', 'target_node_id'],
-                $transitionsTable.'_target_node_foreign',
+                $constraintPrefix.'_target_node_foreign',
             )->references(['workflow_version_id', 'id'])
                 ->on($nodesTable)
                 ->restrictOnDelete();
@@ -92,9 +93,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_')
-        );
+        $prefix = TablePrefix::fromConfig();
 
         Schema::dropIfExists($prefix->value.'transitions');
         Schema::dropIfExists($prefix->value.'nodes');

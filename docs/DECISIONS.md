@@ -119,7 +119,7 @@ must not be treated as authorization credentials.
 
 ### ADR-009 — Database table prefix
 
-**Status:** Accepted
+**Status:** Accepted (amended by ADR-087: optional PostgreSQL schema)
 
 Use `workflow_` as the default package table prefix.
 
@@ -1406,6 +1406,30 @@ pruning left open by ADR-073 rule 7.
 - `workflow:prune-outbox` deletes delivered outbox messages older than
   `outbox.prune_after_days` (default 30) in batches. Undelivered messages
   and the history (ADR-072) are never deleted.
+
+### ADR-087 — PostgreSQL schema and install command
+
+**Status:** Accepted (amends ADR-009)
+
+Hosts such as CAARAS keep each area of their data in its own PostgreSQL
+schema and reserve `public` for Laravel's own tables.
+
+- `database_schema` (`WORKFLOW_DB_SCHEMA`) puts every package table in that
+  schema: `{schema}.{prefix}{name}`. With a schema the prefix may be empty,
+  giving `workflow.instances`. Schema and prefix are validated identifiers.
+- Schemas are PostgreSQL only; a schema configured on another database is
+  refused with a clear error.
+- `TablePrefix::fromConfig()` is the one place that builds the start of a
+  table name, used by the migrations and `WorkflowModel::getTable()`.
+  Constraint names built from table names drop the schema's dot.
+- A migration dated before all others creates the schema
+  (`CREATE SCHEMA IF NOT EXISTS`); its rollback leaves the schema in place.
+- `php artisan workflow:install` asks for the schema and prefix on
+  PostgreSQL, writes `WORKFLOW_DB_SCHEMA` and `WORKFLOW_TABLE_PREFIX` to
+  `.env` after confirmation, and offers to migrate. It never moves existing
+  tables: the schema and prefix are chosen before the first migration.
+- `migrate:fresh` and `db:wipe` only clear schemas on the connection's
+  `search_path`, so hosts add the workflow schema there.
 
 ## 12. Decisions requiring future review
 

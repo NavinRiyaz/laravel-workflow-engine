@@ -11,9 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         // Snapshot of who each human task was assigned to (ADR-021, ADR-074).
         Schema::create($prefix->value.'task_assignments', function (Blueprint $table) use ($prefix): void {
@@ -44,9 +42,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         Schema::dropIfExists($prefix->value.'task_assignments');
     }

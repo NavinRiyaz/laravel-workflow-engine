@@ -11,9 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_')
-        );
+        $prefix = TablePrefix::fromConfig();
 
         Schema::table($prefix->value.'versions', function (Blueprint $table): void {
             $table->unsignedBigInteger('revision')->default(0);
@@ -22,9 +20,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_')
-        );
+        $prefix = TablePrefix::fromConfig();
 
         Schema::table($prefix->value.'versions', function (Blueprint $table): void {
             $table->dropColumn('revision');

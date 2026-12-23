@@ -6,16 +6,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Database Table Prefix
+    | Database Schema and Table Prefix
     |--------------------------------------------------------------------------
     |
-    | All tables owned by this package use this prefix. Configure it before
-    | running package migrations. Changing it after installation requires
-    | an explicit database migration.
+    | PostgreSQL only: put every package table in this schema, e.g.
+    | "workflow" gives workflow.instances. Leave it empty to use the
+    | connection's default schema. The prefix may be empty when a schema is
+    | set. `php artisan workflow:install` asks for both (ADR-087).
+    |
+    | Configure both before running the package migrations. Changing them
+    | after installation requires moving the tables yourself.
     |
     */
 
-    'table_prefix' => 'workflow_',
+    'database_schema' => env('WORKFLOW_DB_SCHEMA'),
+
+    'table_prefix' => env('WORKFLOW_TABLE_PREFIX', 'workflow_'),
 
     'execution' => [
         /*

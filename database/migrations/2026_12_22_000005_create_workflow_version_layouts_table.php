@@ -11,9 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         // Editor layout, kept apart from the executable graph (ADR-079).
         Schema::create($prefix->value.'version_layouts', function (Blueprint $table) use ($prefix): void {
@@ -31,9 +29,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         Schema::dropIfExists($prefix->value.'version_layouts');
     }

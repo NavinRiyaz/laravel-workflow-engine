@@ -48,7 +48,8 @@ abstract class TestCase extends OrchestraTestCase
                 'password' => getenv('WORKFLOW_TEST_DB_PASSWORD') ?: '',
                 'charset' => 'utf8',
                 'prefix' => '',
-                'schema' => 'public',
+                // migrate:fresh only wipes schemas on the search path (ADR-087).
+                'search_path' => trim('public,'.(getenv('WORKFLOW_DB_SCHEMA') ?: ''), ','),
                 'sslmode' => 'prefer',
             ]);
 

@@ -12,9 +12,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         $definitions = $prefix->value.'definitions';
         $versions = $prefix->value.'versions';
@@ -57,9 +55,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $prefix = new TablePrefix(
-            (string) config('laravel-workflow.table_prefix', 'workflow_'),
-        );
+        $prefix = TablePrefix::fromConfig();
 
         Schema::table($prefix->value.'versions', function (Blueprint $table): void {
             $table->dropUnique('w_versions_definition_number_unique');

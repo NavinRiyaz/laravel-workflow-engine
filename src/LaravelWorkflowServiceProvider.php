@@ -25,6 +25,7 @@ use NavinPrakash\LaravelWorkflow\Http\ProblemDetails;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Assignment\UserAssigneeResolver;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Console\CheckDeadlinesCommand;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Console\DispatchOutboxCommand;
+use NavinPrakash\LaravelWorkflow\Infrastructure\Console\InstallCommand;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Console\PruneOutboxCommand;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Identifiers\SymfonyUuidV7Generator;
 use NavinPrakash\LaravelWorkflow\Infrastructure\Repositories\EloquentExecutionRepository;
@@ -114,7 +115,7 @@ final class LaravelWorkflowServiceProvider extends ServiceProvider
         );
 
         if ($this->app->runningInConsole()) {
-            $this->commands([DispatchOutboxCommand::class, CheckDeadlinesCommand::class, PruneOutboxCommand::class]);
+            $this->commands([InstallCommand::class, DispatchOutboxCommand::class, CheckDeadlinesCommand::class, PruneOutboxCommand::class]);
         }
 
         $this->registerRoutes();
