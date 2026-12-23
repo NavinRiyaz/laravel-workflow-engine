@@ -7,6 +7,21 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Roles from your own tables (ADR-088): the `roles` config names a roles
+  table (id and label columns) and an optional members table.
+  `GET /roles` lists them for the designer, publishing refuses unknown
+  role ids, and with a members table role tasks are assigned to the role's
+  users. `workflow:install` asks for these tables.
+- Decision node (ADR-089): `core.decision` chooses the next step by
+  condition, e.g. by water spread area right after a human task. It needs
+  at least one condition and exactly one fallback. The designer offers it
+  in the palette.
+- Designer (editor 0.7.0): assignees are rows of a type and a role chosen
+  by name, or a typed id, instead of a JSON box; the specific assignee for
+  resubmission uses the same fields.
+
 ## [0.12.0] - 2026-12-23
 
 ### Added

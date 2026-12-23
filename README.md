@@ -335,9 +335,38 @@ target).
 
 ## Assigning tasks to roles and teams
 
-The default resolver only understands `user` targets, whose `id` is the
-actor identifier. Bind your own resolver to support roles, teams or
-departments:
+### Roles from your own tables
+
+If your app already has a roles table, point the package at it, or answer
+the questions in `php artisan workflow:install`:
+
+```dotenv
+WORKFLOW_ROLES_TABLE=roles               # schema.table is allowed
+WORKFLOW_ROLES_ID_COLUMN=id              # saved in workflows
+WORKFLOW_ROLES_LABEL_COLUMN=name         # shown in the designer
+WORKFLOW_ROLE_MEMBERS_TABLE=role_user    # optional: links users to roles
+WORKFLOW_ROLE_MEMBERS_USER_COLUMN=user_id
+WORKFLOW_ROLE_MEMBERS_ROLE_COLUMN=role_id
+```
+
+- The designer lists the roles by name (`GET /roles`, `workflow.edit` gate)
+  and saves the role's id: `{"type": "role", "id": "3"}`.
+- Publishing refuses a role id that is not in the table.
+- With a members table, a role task is assigned to every user linked to
+  the role. Without one, bind your own resolver (below).
+- The package never creates or changes your roles tables.
+
+Workflows store the role's **id**, so keep role ids the same in every
+environment, e.g. seed roles with fixed ids, or build workflows where they
+run. A workflow copied from a database where a role has another id would
+point at the wrong role.
+
+### Your own resolver
+
+Without a members table, the default resolver only understands `user`
+targets, whose `id` is the actor identifier. Bind your own resolver for
+roles that depend on your data, such as "the officer for this
+application's district", or for teams and departments:
 
 ```php
 use NavinPrakash\LaravelWorkflow\Application\Contracts\AssigneeResolver;
@@ -384,6 +413,22 @@ Operators: `equals`, `not_equals`, `greater_than`, `greater_than_or_equal`,
 are strict, and a missing field never matches (except with `exists`). At
 most one conditional transition may match; otherwise the `Fallback`
 transition is taken, and if there is none the workflow fails safely.
+
+### Decisions
+
+Human tasks route by outcome, so to choose a path by data after a task, add
+a **Decision** node (`core.decision`). It does no work: it follows the
+connection whose condition matches, or its fallback. A decision needs at
+least one conditional connection and exactly one fallback (type `default`).
+
+```text
+SDLC --forward--> Decision --[wsa_hectares > 5]--> DLC --> Level 1 --> ...
+                           \--[fallback]-------------> Level 1
+```
+
+Pass the data when starting: `StartWorkflow::execute('caa_form_1',
+'application', $id, ['wsa_hectares' => 18.4])`. Paths may meet again at a
+later step, so shared levels exist only once.
 
 ## Loops
 
