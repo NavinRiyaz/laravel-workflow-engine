@@ -12,6 +12,7 @@ use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\AssignmentTarget;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\JoinRule;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\NodeType;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\SeparationOfDuties;
+use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\TaskDeadline;
 use NavinPrakash\LaravelWorkflow\Domain\Workflow\ValueObjects\WorkflowConfiguration;
 
 final readonly class WorkflowNode
@@ -125,6 +126,16 @@ final readonly class WorkflowNode
         return array_key_exists('approval', $configuration)
             ? ApprovalRule::fromConfiguration($configuration['approval'])
             : ApprovalRule::any();
+    }
+
+    /**
+     * When this human task is due (ADR-086), or null without a deadline.
+     *
+     * @throws DomainException When the deadline is malformed.
+     */
+    public function deadline(): ?TaskDeadline
+    {
+        return TaskDeadline::fromConfiguration($this->configuration());
     }
 
     /**

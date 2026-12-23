@@ -33,6 +33,7 @@ final class TaskResource extends JsonResource
             'outcomes' => $task->outcomes(),
             'assigned_at' => $task->assignedAt()->format(DATE_ATOM),
             'on_behalf_of' => $task->onBehalfOf(),
+            'due_at' => $task->dueAt()?->format(DATE_ATOM),
         ];
     }
 }

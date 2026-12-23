@@ -8,6 +8,7 @@
                     <th>Task</th>
                     <th>Record</th>
                     <th>Waiting since</th>
+                    <th>Due</th>
                 </tr>
             </thead>
             <tbody>
@@ -26,6 +27,7 @@
                         </td>
                         <td>{{ $subject($task->subjectType(), $task->subjectId()) }}</td>
                         <td><time datetime="{{ $task->assignedAt()->format(DATE_ATOM) }}">{{ $task->assignedAt()->format('Y-m-d H:i') }} UTC</time></td>
+                        <td><x-workflow::due-date :due-at="$task->dueAt()" :now="$now" /></td>
                     </tr>
                 @endforeach
             </tbody>

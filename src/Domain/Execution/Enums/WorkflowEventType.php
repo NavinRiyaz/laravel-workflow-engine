@@ -28,6 +28,8 @@ enum WorkflowEventType: string
     case HumanTaskCompleted = 'human_task.completed';
     case HumanTaskReturned = 'human_task.returned';
     case HumanTaskResubmitted = 'human_task.resubmitted';
+    case HumanTaskReminderDue = 'human_task.reminder_due';
+    case HumanTaskOverdue = 'human_task.overdue';
     case TransitionFollowed = 'transition.followed';
     case ParallelJoined = 'parallel.joined';
 }

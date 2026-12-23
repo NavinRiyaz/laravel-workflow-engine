@@ -41,6 +41,10 @@ export function describe(entry: HistoryEntry): string | null {
       return 'Returned for clarification';
     case 'human_task.resubmitted':
       return 'Resubmitted';
+    case 'human_task.reminder_due':
+      return 'Reminder sent for the task';
+    case 'human_task.overdue':
+      return 'Task overdue';
     case 'parallel.joined':
       return 'Parallel branches joined';
     case 'workflow.completed':

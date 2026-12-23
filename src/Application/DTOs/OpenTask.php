@@ -26,6 +26,7 @@ final readonly class OpenTask
         private array $outcomes,
         private DateTimeImmutable $assignedAt,
         private ?string $onBehalfOf = null,
+        private ?DateTimeImmutable $dueAt = null,
     ) {}
 
     /**
@@ -82,6 +83,14 @@ final readonly class OpenTask
     /**
      * The assignee this task's delegate acts for, or null (ADR-082).
      */
+    /**
+     * When the task is due (ADR-086), or null without a deadline.
+     */
+    public function dueAt(): ?DateTimeImmutable
+    {
+        return $this->dueAt;
+    }
+
     public function onBehalfOf(): ?string
     {
         return $this->onBehalfOf;

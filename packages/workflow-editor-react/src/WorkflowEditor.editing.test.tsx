@@ -221,6 +221,28 @@ describe('editing a draft', () => {
     ]);
   });
 
+  it('sets when a human task is due and when to remind, and removes the deadline when cleared', async () => {
+    stubApi(reviewVersion());
+    const user = await openEditor();
+
+    await user.click(button('+ Human task'));
+    await user.type(screen.getByLabelText('Due after (e.g. P3D or PT4H)'), 'P3D');
+    await user.type(screen.getByLabelText('Remind after (e.g. P2D)'), 'P2D');
+    await user.click(button('Save'));
+    await screen.findByText('Saved.');
+
+    const saved = (calls.find((call) => call.url.endsWith('/graph'))?.body as { nodes: Array<{ configuration: Record<string, unknown> }> }).nodes;
+    expect(saved[saved.length - 1]?.configuration['deadline']).toEqual({ due: 'P3D', remind: 'P2D' });
+
+    await user.clear(screen.getByLabelText('Due after (e.g. P3D or PT4H)'));
+    await user.clear(screen.getByLabelText('Remind after (e.g. P2D)'));
+    await user.click(button('Save'));
+
+    await waitFor(() => expect(calls.filter((call) => call.url.endsWith('/graph'))).toHaveLength(2));
+    const cleared = (calls.filter((call) => call.url.endsWith('/graph'))[1]?.body as { nodes: Array<{ configuration: Record<string, unknown> }> }).nodes;
+    expect(cleared[cleared.length - 1]?.configuration).not.toHaveProperty('deadline');
+  });
+
   it('deletes the selected node', async () => {
     stubApi(reviewVersion());
     const user = await openEditor();

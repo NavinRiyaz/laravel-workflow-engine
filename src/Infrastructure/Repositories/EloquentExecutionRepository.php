@@ -185,6 +185,10 @@ final class EloquentExecutionRepository implements ExecutionRepository
                                 'A node execution references a transition outside its workflow version.'
                             ),
                     ),
+                dueAt: $nodeExecutionModel->due_at,
+                remindAt: $nodeExecutionModel->remind_at,
+                remindedAt: $nodeExecutionModel->reminded_at,
+                overdueAt: $nodeExecutionModel->overdue_at,
             );
         }
 
@@ -1184,6 +1188,7 @@ final class EloquentExecutionRepository implements ExecutionRepository
             $model->update([
                 'status' => $nodeExecution->status()->value,
                 'output' => $nodeExecution->output(),
+                ...$this->deadlineColumns($nodeExecution),
             ]);
 
             return;
@@ -1209,7 +1214,21 @@ final class EloquentExecutionRepository implements ExecutionRepository
             'entered_via_transition_id' => $enteredViaTransitionId,
             'status' => $nodeExecution->status()->value,
             'output' => $nodeExecution->output(),
+            ...$this->deadlineColumns($nodeExecution),
         ]);
+    }
+
+    /**
+     * @return array<string, DateTimeImmutable|null>
+     */
+    private function deadlineColumns(NodeExecution $nodeExecution): array
+    {
+        return [
+            'due_at' => $nodeExecution->dueAt(),
+            'remind_at' => $nodeExecution->remindAt(),
+            'reminded_at' => $nodeExecution->remindedAt(),
+            'overdue_at' => $nodeExecution->overdueAt(),
+        ];
     }
 
     /**

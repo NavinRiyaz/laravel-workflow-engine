@@ -240,6 +240,23 @@ Node configuration for a human task:
 }
 ```
 
+### Deadlines and reminders
+
+Give a human task a due time, and optionally a reminder, as ISO 8601
+durations counted from when the task becomes active:
+
+```json
+"deadline": {"due": "P3D", "remind": "P2D"}
+```
+
+`workflow:check-deadlines` (schedule it every minute) records
+`human_task.reminder_due` and then `human_task.overdue`, once each, with
+the task's `node_id`, `due_at` and current `assignees`. The engine only
+records the events; your listeners send the emails or reassign the task.
+A resubmitted task gets a fresh deadline. Times are calendar time, not
+working days. The API, the React screens and the Blade components show
+`due_at`.
+
 ### Several approvers
 
 By default the first assignee to decide completes the task. To need more
@@ -409,7 +426,13 @@ events:
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('workflow:dispatch-outbox')->everyMinute();
+Schedule::command('workflow:check-deadlines')->everyMinute();
+Schedule::command('workflow:prune-outbox')->daily();
 ```
+
+`workflow:prune-outbox` deletes delivered outbox messages older than
+`outbox.prune_after_days` (30). Undelivered messages and the history are
+never deleted.
 
 ```php
 use Illuminate\Support\Facades\Event;
@@ -425,8 +448,12 @@ Event::listen(function (WorkflowEvent $event) {
 
 Event types: `workflow.started`, `workflow.completed`, `workflow.failed`,
 `workflow.cancelled`, `human_task.waiting`, `human_task.assigned`,
-`human_task.unassigned`, `human_task.completed`, `human_task.returned`,
-`human_task.resubmitted`, `transition.followed`.
+`human_task.unassigned`, `human_task.voted`, `human_task.approval_unreachable`,
+`human_task.reassigned`, `human_task.delegated`,
+`human_task.delegation_revoked`, `human_task.assignee_added`,
+`human_task.assignee_excluded`, `human_task.reminder_due`,
+`human_task.overdue`, `human_task.completed`, `human_task.returned`,
+`human_task.resubmitted`, `transition.followed`, `parallel.joined`.
 
 Delivery is at-least-once, so listeners must handle the same event twice.
 Put slow work in queued listeners.

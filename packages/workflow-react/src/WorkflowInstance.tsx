@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { createApiClient } from './api/client';
 import { errorMessage } from './api/errorMessage';
+import { DueDate } from './DueDate';
 import { describe, humanize } from './history';
 import { defaultActorLabel, defaultSubjectLabel, type ActorLabel, type SubjectLabel } from './subject';
 import type { HistoryEntry, Instance, WaitingTask } from './types';
@@ -208,6 +209,7 @@ function TaskCard({ task, busy, allowReassign, actorLabel, onDecide, onTakeBack,
   return (
     <div className="wfr-task">
       <h3>{task.title ?? 'Task'}</h3>
+      <DueDate dueAt={task.due_at} />
       {task.approvals !== null && (
         <p className="wfr-meta">
           {task.approvals.received} of {task.approvals.required} approvals

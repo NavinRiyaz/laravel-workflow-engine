@@ -3,6 +3,7 @@ import { createApiClient } from './api/client';
 import { errorMessage } from './api/errorMessage';
 import { defaultActorLabel, defaultSubjectLabel, type ActorLabel, type SubjectLabel } from './subject';
 import type { Task } from './types';
+import { DueDate } from './DueDate';
 
 export interface TaskInboxProps {
   /** The package API base URL, e.g. "/api/workflow/v1". */
@@ -58,6 +59,7 @@ export function TaskInbox({ apiBaseUrl, onOpen, subjectLabel = defaultSubjectLab
               <th>Task</th>
               <th>Record</th>
               <th>Assigned</th>
+              <th>Due</th>
             </tr>
           </thead>
           <tbody>
@@ -72,6 +74,9 @@ export function TaskInbox({ apiBaseUrl, onOpen, subjectLabel = defaultSubjectLab
                 <td>{subjectLabel(task.subject_type, task.subject_id)}</td>
                 <td>
                   <time dateTime={task.assigned_at}>{new Date(task.assigned_at).toLocaleString()}</time>
+                </td>
+                <td>
+                  <DueDate dueAt={task.due_at} />
                 </td>
               </tr>
             ))}

@@ -15,6 +15,14 @@ may contain breaking changes.
   `web`) that check the same gates as the REST API and redirect back.
 - A stylesheet (`laravel-workflow-assets`) and publishable views
   (`laravel-workflow-views`).
+- Task deadlines (ADR-086): a human task can set `deadline: {"due",
+  "remind"}` as ISO 8601 durations. `workflow:check-deadlines` records
+  `human_task.reminder_due` and `human_task.overdue` once each. `due_at` is
+  returned by the task inbox and instance responses and shown by the
+  React (editor and runtime 0.6.0) and Blade screens; the designer has
+  deadline fields. New migration on node executions.
+- `workflow:prune-outbox` deletes delivered outbox messages older than
+  `outbox.prune_after_days` (default 30).
 
 ## [0.9.0] - 2026-12-23
 

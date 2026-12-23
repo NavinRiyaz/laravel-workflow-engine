@@ -11,6 +11,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\View\Component;
 use InvalidArgumentException;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\WorkflowInstanceReader;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\WorkflowSubject;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
@@ -32,6 +33,7 @@ final class Instance extends Component
         private readonly Request $request,
         // The guard rather than the request, which may be resolved before login.
         private readonly AuthFactory $auth,
+        private readonly Clock $clock,
         public string $id,
         public bool $allowCancel = false,
         public ?Closure $subjectLabel = null,
@@ -58,6 +60,7 @@ final class Instance extends Component
             'instance' => $allowed ? $instance : null,
             'problem' => $instance === null ? 'This workflow was not found.' : ($allowed ? null : 'You are not allowed to see this workflow.'),
             'history' => $allowed ? $this->instances->history($instance->id()) : [],
+            'now' => $this->clock->now(),
             'me' => (string) $this->auth->guard()->user()?->getAuthIdentifier(),
             'status' => $ours ? $session->get('workflow.status') : null,
             'error' => $ours ? $session->get('workflow.error') : null,

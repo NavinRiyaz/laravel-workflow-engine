@@ -14,6 +14,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property-read int $workflow_node_id
  * @property-read string $status
  * @property-read int|null $entered_via_transition_id
+ * @property-read \DateTimeImmutable|null $due_at
+ * @property-read \DateTimeImmutable|null $remind_at
+ * @property-read \DateTimeImmutable|null $reminded_at
+ * @property-read \DateTimeImmutable|null $overdue_at
  * @property-read WorkflowInstanceModel|null $workflowInstance
  * @property array<string, mixed>|null $output
  * @property-read WorkflowNodeModel|null $workflowNode
@@ -36,6 +40,10 @@ class NodeExecutionModel extends WorkflowModel
     {
         return [
             'output' => 'array',
+            'due_at' => 'immutable_datetime',
+            'remind_at' => 'immutable_datetime',
+            'reminded_at' => 'immutable_datetime',
+            'overdue_at' => 'immutable_datetime',
         ];
     }
 

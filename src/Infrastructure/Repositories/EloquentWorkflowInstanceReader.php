@@ -152,7 +152,7 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
             ->where("{$nodes}.type", NodeType::humanTask()->value())
             ->orderBy("{$executions}.id")
             ->toBase()
-            ->get(["{$executions}.id as execution_id", "{$executions}.workflow_instance_id", "{$nodes}.public_id", "{$nodes}.configuration"]);
+            ->get(["{$executions}.id as execution_id", "{$executions}.workflow_instance_id", "{$executions}.due_at", "{$nodes}.public_id", "{$nodes}.configuration"]);
 
         $seats = $this->seats(array_values($rows->map(fn (\stdClass $row): int => (int) $row->execution_id)->all()));
         $tasks = [];
@@ -173,6 +173,7 @@ final readonly class EloquentWorkflowInstanceReader implements WorkflowInstanceR
                 assignees: array_column($active, 'assignee'),
                 approvals: $this->approvals($node, array_column($taskSeats, 'outcome')),
                 onBehalfOf: array_filter(array_column($active, 'on_behalf_of', 'assignee'), fn (?string $original): bool => $original !== null),
+                dueAt: $row->due_at === null ? null : $this->utc((string) $row->due_at),
             );
         }
 

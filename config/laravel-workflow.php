@@ -47,6 +47,12 @@ return [
          * Delivery attempts before a message is left for inspection.
          */
         'max_attempts' => 5,
+
+        /*
+         * workflow:prune-outbox deletes delivered messages older than this.
+         * Undelivered messages and the history are never deleted (ADR-086).
+         */
+        'prune_after_days' => 30,
     ],
 
     'routes' => [

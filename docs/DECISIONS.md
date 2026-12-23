@@ -1382,6 +1382,31 @@ Implements the Blade integration of ADR-045 and answers ADR-076 rule 3.
 - Embedding the React designer from Blade is not provided; hosts mount it
   from their own JavaScript.
 
+### ADR-086 — Task deadlines and outbox pruning
+
+**Status:** Accepted
+
+Implements the deadline and reminder part of ARCHITECTURE §17 and the
+pruning left open by ADR-073 rule 7.
+
+- A human task may configure `deadline: {"due": "<ISO 8601 duration>",
+  "remind": "<duration>"}`. Durations are positive and calendar time;
+  the reminder must come before the due time. Only human tasks may have a
+  deadline. Publication rejects anything else.
+- When a task becomes active, including after resubmission, its node
+  execution stores `due_at` and `remind_at` (new columns, with
+  `reminded_at` and `overdue_at`).
+- `workflow:check-deadlines` records `human_task.reminder_due` and
+  `human_task.overdue` once each, for waiting tasks of waiting workflows,
+  in the same revision-checked save that marks them. A workflow changed
+  meanwhile is retried on the next run.
+- The engine records events only. Notifications, escalation and
+  reassignment stay with the host's listeners; working-day calendars and
+  automatic escalation are later decisions.
+- `workflow:prune-outbox` deletes delivered outbox messages older than
+  `outbox.prune_after_days` (default 30) in batches. Undelivered messages
+  and the history (ADR-072) are never deleted.
+
 ## 12. Decisions requiring future review
 
 The following details remain open and must be finalized before the relevant implementation begins:

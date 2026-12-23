@@ -15,6 +15,8 @@ export interface Task {
   assigned_at: string;
   /** The assignee this task's delegate (the logged-in user) acts for, or null. */
   on_behalf_of: string | null;
+  /** When the task is due (ADR-086), or null without a deadline. */
+  due_at: string | null;
 }
 
 export interface WaitingTask {
@@ -30,6 +32,8 @@ export interface WaitingTask {
   on_behalf_of: string | null;
   /** Whether the logged-in user delegated this task and can take it back. */
   delegated_by_me: boolean;
+  /** When the task is due (ADR-086), or null without a deadline. */
+  due_at: string | null;
 }
 
 export interface Instance {

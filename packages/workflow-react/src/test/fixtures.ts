@@ -11,6 +11,7 @@ export function task(overrides: Partial<Task> = {}): Task {
     outcomes: ['approved', 'rejected'],
     assigned_at: '2026-12-22T10:00:00+00:00',
     on_behalf_of: null,
+    due_at: null,
     ...overrides,
   };
 }
@@ -40,6 +41,7 @@ export function waitingTask(overrides: Partial<WaitingTask> = {}): WaitingTask {
     approvals: null,
     on_behalf_of: null,
     delegated_by_me: false,
+    due_at: null,
     ...overrides,
   };
 }

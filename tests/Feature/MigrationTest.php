@@ -102,7 +102,7 @@ it('drops all workflow tables in the correct order during rollback', function ()
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 16,
+        '--step' => 17,
     ]);
 
     expect(Schema::hasTable('workflow_version_layouts'))->toBeFalse()
@@ -318,7 +318,7 @@ it('drops custom-prefixed workflow tables during rollback', function (): void {
 
     Artisan::call('migrate:rollback', [
         '--force' => true,
-        '--step' => 16,
+        '--step' => 17,
     ]);
 
     expect(Schema::hasTable('iam_version_layouts'))->toBeFalse()
@@ -386,7 +386,7 @@ it('links branch tokens to the parallel split that started them', function (): v
 it('gives existing workflows a key, a name and numbered versions', function (): void {
     Artisan::call('migrate:fresh', ['--force' => true]);
     // Roll back to just before the key and number migration.
-    Artisan::call('migrate:rollback', ['--force' => true, '--step' => 6]);
+    Artisan::call('migrate:rollback', ['--force' => true, '--step' => 7]);
 
     $first = DB::table('workflow_definitions')->insertGetId(['public_id' => (string) Str::uuid7(), 'status' => 'active']);
     $second = DB::table('workflow_definitions')->insertGetId(['public_id' => (string) Str::uuid7(), 'status' => 'active']);

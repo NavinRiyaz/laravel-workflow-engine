@@ -10,6 +10,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\View\Component;
 use InvalidArgumentException;
+use NavinPrakash\LaravelWorkflow\Application\Contracts\Clock;
 use NavinPrakash\LaravelWorkflow\Application\Contracts\TaskInbox as Inbox;
 use NavinPrakash\LaravelWorkflow\Application\DTOs\OpenTask;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
@@ -32,6 +33,7 @@ final class TaskInbox extends Component
         private readonly Request $request,
         // The guard rather than the request, which may be resolved before login.
         private readonly AuthFactory $auth,
+        private readonly Clock $clock,
         public ?Closure $link = null,
         public ?Closure $subjectLabel = null,
         public ?Closure $actorLabel = null,
@@ -55,6 +57,7 @@ final class TaskInbox extends Component
 
         return $this->view('workflow::components.task-inbox', [
             'tasks' => $tasks,
+            'now' => $this->clock->now(),
             'nextPage' => $nextPage,
             'linkTo' => $this->link ?? fn (OpenTask $task): ?string => null,
             'subject' => $this->subjectLabel ?? fn (string $type, string $id): string => "{$type} {$id}",

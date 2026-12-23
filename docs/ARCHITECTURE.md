@@ -771,6 +771,9 @@ SLA configuration may include:
 
 SLA processing must be durable and idempotent.
 
+Deadlines and reminders record events that hosts act on (ADR-086);
+escalation, expiry and working-day calendars are not built yet.
+
 Notification delivery uses adapters.
 
 Initial integrations:

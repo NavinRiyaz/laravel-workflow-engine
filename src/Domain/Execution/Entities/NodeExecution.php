@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace NavinPrakash\LaravelWorkflow\Domain\Execution\Entities;
 
+use DateTimeImmutable;
 use DomainException;
 use NavinPrakash\LaravelWorkflow\Domain\Execution\Enums\NodeExecutionStatus;
 use NavinPrakash\LaravelWorkflow\Domain\Shared\ValueObjects\PublicId;
@@ -28,6 +29,10 @@ final class NodeExecution
         NodeExecutionStatus $status,
         array $output = [],
         private readonly ?PublicId $enteredViaTransitionId = null,
+        private ?DateTimeImmutable $dueAt = null,
+        private ?DateTimeImmutable $remindAt = null,
+        private ?DateTimeImmutable $remindedAt = null,
+        private ?DateTimeImmutable $overdueAt = null,
     ) {
         $this->status = $status;
         $this->output = (new WorkflowConfiguration($output))->toArray();
@@ -61,6 +66,10 @@ final class NodeExecution
         NodeExecutionStatus $status,
         array $output = [],
         ?PublicId $enteredViaTransitionId = null,
+        ?DateTimeImmutable $dueAt = null,
+        ?DateTimeImmutable $remindAt = null,
+        ?DateTimeImmutable $remindedAt = null,
+        ?DateTimeImmutable $overdueAt = null,
     ): self {
         return new self(
             id: $id,
@@ -69,6 +78,10 @@ final class NodeExecution
             status: $status,
             output: $output,
             enteredViaTransitionId: $enteredViaTransitionId,
+            dueAt: $dueAt,
+            remindAt: $remindAt,
+            remindedAt: $remindedAt,
+            overdueAt: $overdueAt,
         );
     }
 
@@ -107,6 +120,77 @@ final class NodeExecution
     public function output(): array
     {
         return $this->output;
+    }
+
+    public function dueAt(): ?DateTimeImmutable
+    {
+        return $this->dueAt;
+    }
+
+    public function remindAt(): ?DateTimeImmutable
+    {
+        return $this->remindAt;
+    }
+
+    public function remindedAt(): ?DateTimeImmutable
+    {
+        return $this->remindedAt;
+    }
+
+    public function overdueAt(): ?DateTimeImmutable
+    {
+        return $this->overdueAt;
+    }
+
+    /**
+     * Set the deadline of a waiting human task (ADR-086).
+     */
+    public function scheduleDeadline(DateTimeImmutable $dueAt, ?DateTimeImmutable $remindAt): void
+    {
+        $this->ensureStatus(NodeExecutionStatus::Waiting);
+
+        $this->dueAt = $dueAt;
+        $this->remindAt = $remindAt;
+    }
+
+    /**
+     * Whether the reminder time has passed and no reminder was recorded yet.
+     */
+    public function needsReminder(DateTimeImmutable $now): bool
+    {
+        return $this->status === NodeExecutionStatus::Waiting
+            && $this->remindAt !== null
+            && $this->remindedAt === null
+            && $this->remindAt <= $now;
+    }
+
+    /**
+     * Whether the due time has passed and it was not recorded as overdue yet.
+     */
+    public function isNewlyOverdue(DateTimeImmutable $now): bool
+    {
+        return $this->status === NodeExecutionStatus::Waiting
+            && $this->dueAt !== null
+            && $this->overdueAt === null
+            && $this->dueAt <= $now;
+    }
+
+    public function markReminded(DateTimeImmutable $now): void
+    {
+        if (! $this->needsReminder($now)) {
+            throw new DomainException('This task does not need a reminder.');
+        }
+
+        $this->remindedAt = $now;
+    }
+
+    public function markOverdue(DateTimeImmutable $now): void
+    {
+        if (! $this->isNewlyOverdue($now)) {
+            throw new DomainException('This task is not newly overdue.');
+        }
+
+        $this->overdueAt = $now;
     }
 
     public function start(): void

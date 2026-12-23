@@ -205,3 +205,31 @@ it('records the transition it was entered through', function (): void {
         ->and($reconstituted->enteredViaTransitionId()?->equals($transitionId))->toBeTrue()
         ->and(createNodeExecution()->enteredViaTransitionId())->toBeNull();
 });
+
+it('records a reminder and the overdue time once, only while waiting', function (): void {
+    $execution = createNodeExecution();
+    $execution->start();
+    $execution->wait();
+    $execution->scheduleDeadline(
+        new DateTimeImmutable('2026-12-27T09:00:00+00:00'),
+        new DateTimeImmutable('2026-12-26T09:00:00+00:00'),
+    );
+    $before = new DateTimeImmutable('2026-12-25T09:00:00+00:00');
+    $after = new DateTimeImmutable('2026-12-28T09:00:00+00:00');
+
+    expect($execution->needsReminder($before))->toBeFalse()
+        ->and($execution->isNewlyOverdue($before))->toBeFalse()
+        ->and($execution->needsReminder($after))->toBeTrue();
+
+    $execution->markReminded($after);
+    $execution->markOverdue($after);
+
+    expect($execution->remindedAt())->toBe($after)
+        ->and($execution->overdueAt())->toBe($after)
+        ->and(fn () => $execution->markReminded($after))->toThrow(DomainException::class)
+        ->and(fn () => $execution->markOverdue($after))->toThrow(DomainException::class);
+
+    $execution->resume();
+
+    expect(fn () => $execution->scheduleDeadline($after, null))->toThrow(DomainException::class);
+});

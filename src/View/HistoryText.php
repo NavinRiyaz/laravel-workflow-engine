@@ -44,6 +44,8 @@ final class HistoryText
             'human_task.completed' => self::humanize($text('outcome')),
             'human_task.returned' => 'Returned for clarification',
             'human_task.resubmitted' => 'Resubmitted',
+            'human_task.reminder_due' => 'Reminder sent for the task',
+            'human_task.overdue' => 'Task overdue',
             'parallel.joined' => 'Parallel branches joined',
             'workflow.completed' => 'Workflow completed',
             'workflow.failed' => 'Workflow failed',

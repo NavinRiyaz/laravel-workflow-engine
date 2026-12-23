@@ -42,6 +42,7 @@ final class InstanceResource extends JsonResource
                 'approvals' => $task->approvals,
                 'on_behalf_of' => $task->onBehalfOf[$actor] ?? null,
                 'delegated_by_me' => $actor !== '' && in_array($actor, $task->onBehalfOf, true),
+                'due_at' => $task->dueAt?->format(DATE_ATOM),
             ], $instance->waitingTasks()),
             'started_at' => $instance->startedAt()->format(DATE_ATOM),
             'updated_at' => $instance->updatedAt()->format(DATE_ATOM),

@@ -176,3 +176,8 @@
   flex-basis: 100%;
   color: #334155;
 }
+
+.wfr-overdue {
+  color: #b91c1c;
+  font-weight: 600;
+}

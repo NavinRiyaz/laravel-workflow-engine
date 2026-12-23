@@ -105,6 +105,7 @@ function NodeFields({ node, humanTasks, onNodeChange, onValidityChange }: Proper
       <>
         <h3>Human task</h3>
         <TextField label="Title" value={configuration['title']} onChange={(value) => set('title', value)} />
+        <DeadlineFields value={configuration['deadline']} onChange={(deadline) => set('deadline', deadline)} />
         <ListField label="Outcomes (comma-separated)" value={configuration['outcomes']} onChange={(value) => set('outcomes', value)} />
         <JsonField
           label="Assignees (JSON)"
@@ -334,4 +335,26 @@ function approvalOf(configuration: Configuration): Approval {
     ...(typeof outcome === 'string' ? { outcome } : {}),
     ...(typeof count === 'number' ? { count } : {}),
   };
+}
+
+interface Deadline {
+  due?: string;
+  remind?: string;
+}
+
+/** When the task is due and when to remind (ADR-086); the key is removed when both are empty. */
+function DeadlineFields({ value, onChange }: { value: unknown; onChange: (deadline: Deadline | undefined) => void }) {
+  const deadline: Deadline = typeof value === 'object' && value !== null ? (value as Deadline) : {};
+  const change = (key: keyof Deadline, text: string) => {
+    const next = withKey(deadline as Configuration, key, text.trim()) as Deadline;
+
+    onChange(Object.keys(next).length === 0 ? undefined : next);
+  };
+
+  return (
+    <>
+      <TextField label="Due after (e.g. P3D or PT4H)" value={deadline.due} onChange={(text) => change('due', text)} />
+      <TextField label="Remind after (e.g. P2D)" value={deadline.remind} onChange={(text) => change('remind', text)} />
+    </>
+  );
 }

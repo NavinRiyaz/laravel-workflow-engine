@@ -925,6 +925,8 @@ final readonly class WorkflowExecutionService
             'resubmitted_by' => $resubmittedBy,
             'resubmitted_at' => $this->timestamp(),
         ]);
+        // A resubmitted task gets a fresh deadline (ADR-086).
+        $this->scheduleDeadline($node, $nodeExecution);
 
         $previousAssignee = $this->previousAssignee($state, $node);
 
@@ -952,6 +954,56 @@ final readonly class WorkflowExecutionService
         };
 
         return $this->save($this->recordUnreachableApproval($state, $nodeExecution, $node));
+    }
+
+    /**
+     * Record the reminders and overdue tasks whose time has passed (ADR-086).
+     * Each is recorded once, in the same revision-checked save that marks
+     * it, so running this again or in parallel cannot repeat it.
+     */
+    public function recordDueDeadlines(PublicId $workflowInstanceId): ExecutionState
+    {
+        $state = $this->findExecution($workflowInstanceId);
+        $now = $this->clock->now();
+        $recorded = false;
+
+        if ($state->instance()->status() !== WorkflowInstanceStatus::Waiting) {
+            return $state;
+        }
+
+        foreach ($state->nodeExecutions() as $nodeExecution) {
+            if ($nodeExecution->needsReminder($now)) {
+                $nodeExecution->markReminded($now);
+                $state = $this->recordDeadlineEvent($state, WorkflowEventType::HumanTaskReminderDue, $nodeExecution);
+                $recorded = true;
+            }
+
+            if ($nodeExecution->isNewlyOverdue($now)) {
+                $nodeExecution->markOverdue($now);
+                $state = $this->recordDeadlineEvent($state, WorkflowEventType::HumanTaskOverdue, $nodeExecution);
+                $recorded = true;
+            }
+        }
+
+        return $recorded ? $this->save($state) : $state;
+    }
+
+    private function recordDeadlineEvent(ExecutionState $state, WorkflowEventType $type, NodeExecution $nodeExecution): ExecutionState
+    {
+        return $this->recordEvent(
+            $state,
+            $type,
+            [
+                'node_id' => $nodeExecution->workflowNodeId()->toString(),
+                'due_at' => $nodeExecution->dueAt()?->format(DATE_ATOM),
+                // Hosts notify these people; the event is the only notification (ADR-086).
+                'assignees' => array_map(
+                    fn (TaskAssignment $assignment): string => $assignment->assignee(),
+                    $state->activeAssignmentsFor($nodeExecution),
+                ),
+            ],
+            nodeExecution: $nodeExecution,
+        );
     }
 
     /**
@@ -1026,6 +1078,7 @@ final readonly class WorkflowExecutionService
         $token->start();
         $nodeExecution->start();
         $nodeExecution->wait();
+        $this->scheduleDeadline($node, $nodeExecution);
         $token->wait();
 
         $state = $this->recordEvent(
@@ -1039,6 +1092,18 @@ final readonly class WorkflowExecutionService
             $nodeExecution,
             $node,
         ));
+    }
+
+    private function scheduleDeadline(WorkflowNode $node, NodeExecution $nodeExecution): void
+    {
+        $deadline = $node->deadline();
+
+        if ($deadline === null) {
+            return;
+        }
+
+        $now = $this->clock->now();
+        $nodeExecution->scheduleDeadline($deadline->dueAt($now), $deadline->remindAt($now));
     }
 
     /**

@@ -46,6 +46,19 @@ describe('TaskInbox', () => {
     expect(await screen.findByText('on behalf of User 42')).toBeDefined();
   });
 
+  it('shows when each task is due, and which are overdue', async () => {
+    stubTasks({
+      data: [task({ due_at: '2999-01-01T09:00:00+00:00' }), task({ id: 'assignment-2', title: 'Late review', due_at: '2000-01-01T09:00:00+00:00' })],
+      meta: { next_cursor: null },
+    });
+
+    const { container } = render(<TaskInbox apiBaseUrl="/api" onOpen={vi.fn()} />);
+    await screen.findByText('Late review');
+
+    expect(container.querySelector('time[datetime="2999-01-01T09:00:00+00:00"]')?.parentElement?.className).toBe('wfr-meta');
+    expect(container.querySelector('.wfr-overdue')?.textContent).toMatch(/^Overdue since /);
+  });
+
   it('says so when no task is waiting', async () => {
     stubTasks({ data: [], meta: { next_cursor: null } });
 

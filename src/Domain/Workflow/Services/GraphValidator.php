@@ -100,6 +100,7 @@ final class GraphValidator
         $this->parallelBlocks->validate($version);
         $this->validateHumanTaskOutcomes($version);
         $this->validateHumanTaskApprovals($version);
+        $this->validateHumanTaskDeadlines($version);
         $this->validateHumanTaskAssignments($version);
         $this->validateHumanTaskTitles($version);
         $this->validateSeparationOfDuties($version);
@@ -390,6 +391,17 @@ final class GraphValidator
                         'A human task can only exclude the deciders of other human tasks in the same workflow.'
                     );
                 }
+            }
+        }
+    }
+
+    private function validateHumanTaskDeadlines(WorkflowVersion $version): void
+    {
+        foreach ($version->nodes() as $node) {
+            if ($node->type()->isHumanTask()) {
+                $node->deadline();
+            } elseif (array_key_exists('deadline', $node->configuration())) {
+                throw new DomainException('Only human tasks can have a deadline.');
             }
         }
     }

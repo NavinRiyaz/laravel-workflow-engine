@@ -26,6 +26,7 @@
         @foreach ($instance->waitingTasks() as $task)
             <div class="wfb-task">
                 <h3>{{ $task->title ?? 'Task' }}</h3>
+                <x-workflow::due-date :due-at="$task->dueAt" :now="$now" />
 
                 @if ($task->approvals !== null)
                     <p class="wfb-meta">{{ $task->approvals['received'] }} of {{ $task->approvals['required'] }} approvals</p>
