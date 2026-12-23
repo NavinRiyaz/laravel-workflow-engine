@@ -5,7 +5,7 @@ All notable changes to this package are documented here. The format follows
 uses [Semantic Versioning](https://semver.org/). Before 1.0, minor versions
 may contain breaking changes.
 
-## [Unreleased]
+## [0.6.0]
 
 ### Added
 
